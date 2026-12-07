@@ -643,6 +643,83 @@ export interface RankItem {
   label: string;
   value: number;
   rate?: number;
+  /** Subtítulo opcional exibido no tooltip (ex.: órgão/unidade). */
+  sub?: string;
+  /** Destaque principal opcional do tooltip. */
+  tooltipBig?: { label: string; value: string; color?: string };
+  /** Linhas customizadas do tooltip; sem elas, exibe dotação atualizada e execução. */
+  tooltipRows?: TooltipRow[];
+  /** Nota de rodapé opcional do tooltip. */
+  tooltipNote?: string;
+  /** Rótulo exibido na ponta da barra ou ponto (padrão: `compactMoney(row.value)`). */
+  displayValue?: string;
+  /** Cor opcional da barra ou ponto (padrão: `color` da lista). */
+  color?: string;
+}
+
+/** Lista ordenada compartilhada entre pirulitos (`lollipop`) e barras horizontais (`bar`). */
+function RankedMetricList({
+  rows,
+  color,
+  variant,
+}: {
+  rows: RankItem[];
+  color: string;
+  variant: 'lollipop' | 'bar';
+}) {
+  const { bind, tooltip } = useChartTooltip();
+  const max = Math.max(0, ...rows.map((row) => Math.abs(row.value)));
+  return (
+    <>
+      <div className="grid gap-4">
+        {rows.map((row) => {
+          const width = max > 0 ? Math.max(2, (Math.abs(row.value) / max) * 100) : 2;
+          const itemColor = row.color ?? color;
+          const tipRows: TooltipRow[] = row.tooltipRows ?? [
+            { label: 'Dotação atualizada', value: formatMoney(row.value) },
+            ...(row.rate != null ? [{ label: 'Executado', value: formatPercent(row.rate) }] : []),
+          ];
+          return (
+            <div
+              key={row.key}
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 text-sm"
+              {...bind({
+                sub: row.sub,
+                title: row.label,
+                big: row.tooltipBig,
+                rows: tipRows,
+                note: row.tooltipNote,
+              })}
+            >
+              <span className="col-span-2 truncate" title={row.label}>
+                {row.label}
+              </span>
+              {variant === 'bar' ? (
+                <span className="relative h-3.5 overflow-hidden bg-[#eff1ed]" aria-hidden>
+                  <span
+                    className="block h-full"
+                    style={{ width: `${width}%`, backgroundColor: itemColor }}
+                  />
+                </span>
+              ) : (
+                <span className="relative h-3.5" aria-hidden>
+                  <span className="absolute left-0 top-1.5 h-0.5 bg-[#c3c6bf]" style={{ width: `${width}%` }} />
+                  <span
+                    className="absolute top-0 size-3.5 rounded-full"
+                    style={{ left: `calc(${width}% - 7px)`, backgroundColor: itemColor }}
+                  />
+                </span>
+              )}
+              <span className="whitespace-nowrap text-[#4a504b] tabular-nums">
+                {row.displayValue ?? compactMoney(row.value)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {tooltip}
+    </>
+  );
 }
 
 /** Pirulito: nome em cima, haste fina e ponto no valor. */
@@ -653,39 +730,18 @@ export const LollipopList = memo(function LollipopList({
   rows: RankItem[];
   color?: string;
 }) {
-  const { bind, tooltip } = useChartTooltip();
-  const max = Math.max(0, ...rows.map((row) => row.value));
-  return (
-    <>
-      <div className="grid gap-4">
-        {rows.map((row) => {
-          const width = max > 0 ? Math.max(2, (row.value / max) * 100) : 2;
-          const tipRows: TooltipRow[] = [{ label: 'Dotação atualizada', value: formatMoney(row.value) }];
-          if (row.rate != null) tipRows.push({ label: 'Executado', value: formatPercent(row.rate) });
-          return (
-            <div
-              key={row.key}
-              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 text-sm"
-              {...bind({ title: row.label, rows: tipRows })}
-            >
-              <span className="col-span-2 truncate" title={row.label}>
-                {row.label}
-              </span>
-              <span className="relative h-3.5" aria-hidden>
-                <span className="absolute left-0 top-1.5 h-0.5 bg-[#c3c6bf]" style={{ width: `${width}%` }} />
-                <span
-                  className="absolute top-0 size-3.5 rounded-full"
-                  style={{ left: `calc(${width}% - 7px)`, backgroundColor: color }}
-                />
-              </span>
-              <span className="whitespace-nowrap text-[#4a504b] tabular-nums">{compactMoney(row.value)}</span>
-            </div>
-          );
-        })}
-      </div>
-      {tooltip}
-    </>
-  );
+  return <RankedMetricList rows={rows} color={color} variant="lollipop" />;
+});
+
+/** Barra horizontal preenchida: nome em cima, barra proporcional à direita do valor. */
+export const HorizontalBarList = memo(function HorizontalBarList({
+  rows,
+  color = STAGE_COLORS.budget,
+}: {
+  rows: RankItem[];
+  color?: string;
+}) {
+  return <RankedMetricList rows={rows} color={color} variant="bar" />;
 });
 
 // ── Alterações da dotação ────────────────────────────────────────────────────

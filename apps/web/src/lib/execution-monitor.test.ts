@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateBudgetChangesByAction,
+  aggregateBudgetChangesByGroup,
   aggregateBudgetChangesByOrganization,
+  aggregateBudgetChangesBySource,
   isPayrollAction,
   normalizeSourceCode,
   payrollBudgetTotalsOf,
@@ -97,6 +100,34 @@ describe('aggregateBudgetChangesByOrganization', () => {
 
   it('usa a sigla do órgão no eixo', () => {
     expect(byKey['101'].chartLabel).toBe('ALEAC');
+  });
+
+  it('agrega alterações por ação, fonte e grupo fechando com o mesmo total de acréscimos, reduções e saldo', () => {
+    const totals = totalsOf(actions);
+    const byAction = aggregateBudgetChangesByAction(actions);
+    const bySource = aggregateBudgetChangesBySource(actions);
+    const byGroup = aggregateBudgetChangesByGroup(actions);
+
+    const expectedNet = totals.updatedBudget - totals.initialBudget;
+    const expectedInc = rows.reduce((sum, r) => sum + r.increases, 0);
+    const expectedRed = rows.reduce((sum, r) => sum + r.reductions, 0);
+
+    for (const collection of [byAction, bySource, byGroup]) {
+      expect(collection.reduce((sum, r) => sum + r.netChange, 0)).toBe(expectedNet);
+      expect(collection.reduce((sum, r) => sum + r.increases, 0)).toBe(expectedInc);
+      expect(collection.reduce((sum, r) => sum + r.reductions, 0)).toBe(expectedRed);
+    }
+
+    const action101 = byAction.find((r) => r.organizationCode === '101');
+    expect(action101).toMatchObject({
+      increases: 500,
+      reductions: -200,
+      netChange: 300,
+      increasedLinesCount: 1,
+      organizationAcronym: 'ALEAC',
+    });
+    expect(bySource[0]?.key).toBe('15000100');
+    expect(byGroup[0]?.key).toBe('3');
   });
 });
 

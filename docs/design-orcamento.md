@@ -21,8 +21,10 @@ Escopo de aplicação (qualquer edição nestes caminhos deve respeitar os contr
 deste documento):
 
 - `src/app/orcamento/page.tsx` — a página inteira;
-- `src/components/domain/execution-breakdown-panel.tsx` (gráficos da aba
-  `Gráficos`; `ExecutionTablePanel` sem uso desde 2026-10-01, seção 9, item 26),
+- `src/components/domain/execution-breakdown-panel.tsx` (`ExecutionTablePanel`
+  reutilizada na aba `Créditos adicionais`; `ExecutionChartCard` sem uso desde
+  2026-10-14, seção 9, item 27),
+  `src/components/domain/budget-credits-panel.tsx` (aba `Créditos adicionais`),
   `src/components/domain/fiscal-secretariat-view.tsx`,
   `src/components/domain/payroll-panel.tsx`,
   `src/components/domain/overview-scheduled-actions-panel.tsx`,
@@ -88,9 +90,10 @@ Regras de uso:
    re-renderizaria os painéis de **todas** as abas, inclusive as ocultas — e a
    tabela de ações chega a milhares de linhas.
 5. **R5 — Navegação em dois níveis, preservada.** Visualização
-   (`Ações`/`Gráficos`/`Órgão`/`Folha de pagamento`/`Receitas`, abas da faixa de navegação
-   — seção 3.2; `Ações` é a primeira e a principal — estado inicial da página) ×
-   Recorte (`Geral`/`Emendas parlamentares`, `VIEWS`, na mesma faixa, à direita).
+   (`Ações`/`Gráficos`/`Créditos adicionais`/`Órgão`/`Folha de pagamento`/`Receitas`,
+   abas da faixa de navegação — seção 3.2; `Ações` é a primeira e a principal —
+   estado inicial da página) × Recorte (`Geral`/`Emendas parlamentares`, `VIEWS`, na
+   mesma faixa, à direita).
    Até 2026-10-14 o recorte ficava na trilha lateral, como "Dimensão de
    análise"; subiu para a faixa quando a trilha saiu (seção 9, item 27). A aba
    `Tabela` (`table`) foi retirada em 2026-10-01; `Gráficos` (`overview`) saiu
@@ -163,7 +166,7 @@ orcamento-page-root (min-h-svh; a página rola inteira)
    ├─ orcamento-global-kpis (régua de indicadores) — oculta nas visões executivas
    ├─ orcamento-filters (linha de filtros; em Ações, com Exportar à direita)
    │  — oculta nas visões executivas
-   └─ Tabs das visualizações (Ações, Gráficos, Órgão, Folha de pagamento, Receitas)
+   └─ Tabs das visualizações (Ações, Gráficos, Créditos adicionais, Órgão, Folha de pagamento, Receitas)
 ```
 
 Margem lateral única para tudo: `px-6`, `xl:px-10`.
@@ -228,7 +231,7 @@ continuam navegando (seção 11, item 3).
 ### 3.3 Linha de filtros
 
 `orcamento-filters flex flex-wrap items-center gap-2.5 border-b py-3.5`, logo
-abaixo da régua de indicadores, **só** em `Ações` e `Gráficos`. Até 2026-10-15
+abaixo da régua de indicadores, **só** em `Ações`, `Gráficos` e `Créditos adicionais`. Até 2026-10-15
 ficava acima da régua; desceu quando a aba Ações perdeu o cabeçalho próprio
 (seção 3.5), para os filtros ficarem colados à tabela que filtram. Na aba
 `Ações`, a linha termina com **Exportar** (seção 3.5), depois do resumo
@@ -262,7 +265,7 @@ busca tem `aria-label`.
 ### 3.4 Régua de indicadores (`KpiStrip`)
 
 `orcamento-global-kpis`, faixa de fundo `bg-[#f5f6f2]` com `border-b`, só em
-`Ações` e `Gráficos`; a visão `Órgão` usa a mesma régua com os totais do órgão.
+`Ações`, `Gráficos` e `Créditos adicionais`; a visão `Órgão` usa a mesma régua com os totais do órgão.
 Seis células, valores **por extenso** (`formatMoney`, nunca compactos):
 
 **Na aba `Ações`, a régua é vertical** (em teste desde 2026-10-16, pedido do dono
@@ -346,6 +349,18 @@ nos valores durante o carregamento. Cores dos anéis: `STAGE_COLORS`.
   Cada bloco tem uma frase de leitura calculada do próprio dado (ex.: "Saldo de
   +R$ 460,1 mi: R$ 2,3 bi em acréscimos e R$ 1,8 bi em reduções"). Trocar um
   bloco é decisão de layout desta seção.
+- `credits` (`Créditos adicionais`): `BudgetCreditsPanel` (`memo`, recebe
+  `dimensionActions`, respeitando `Recorte` e todos os filtros do QDD). Refina o
+  crescimento da dotação desde a lei inicial: faixa de 4 indicadores (acréscimos
+  por linha, reduções por linha, saldo líquido e alcance entre órgãos/ações),
+  seletor de ordenação (`Maiores acréscimos`, `Maior saldo líquido`,
+  `Maiores reduções`), grade 2×2 (`HorizontalBarList` dos órgãos,
+  `HorizontalBarList` das ações, `DumbbellChart` da evolução por órgão e
+  `HorizontalBarList` das fontes de recurso) e três tabelas via
+  `ExecutionTablePanel` (por grupo de despesa, por órgão e por ação). Na linha de
+  filtros, o botão **Gerar relatório PDF** carrega dinamicamente
+  `src/lib/credits-pdf-export.ts` (`jspdf` + `jspdf-autotable`) e baixa um
+  relatório A4 paisagem do recorte, filtros e ordenação ativos.
 - `fiscal`: `FiscalSecretariatView` (seção 7.4).
 - `payroll`: `PayrollPanel` (seção 7.5) ou `Skeleton h-96 w-full`.
 - `revenue` (`Receitas`): `RevenuePanel` (seção 7.8) — seletor **Ano das
@@ -562,6 +577,9 @@ com `{ key, label, shortLabel, chartLabel?, count, executionRate, ...totals }`):
 | `aggregateByOrganization` | ação (`totals`) | código do órgão; rótulo `{código} — {nome}`; `chartLabel` = sigla (`organizationAcronym`) |
 | `aggregateByAction` | ação | `action.id`; rótulo `{projectActivity} — {application}` |
 | `aggregateBudgetChangesByOrganization` | linha | código do órgão (como `aggregateByOrganization`); devolve `BudgetChangeRow` = `ExecutionRow` + `increases`/`reductions`/`netChange` (seção 6.7) |
+| `aggregateBudgetChangesByAction` | ação + linha | `action.id` com `increases`/`reductions` somados linha a linha; devolve `ActionBudgetChangeRow` com sigla do órgão e unidade |
+| `aggregateBudgetChangesBySource` | linha | fonte normalizada (como `aggregateBySource`); devolve `BudgetChangeRow[]` |
+| `aggregateBudgetChangesByGroup` | linha | grupo da natureza (como `aggregateByGroup`); devolve `BudgetChangeRow[]` |
 
 Regras transversais:
 
@@ -970,15 +988,21 @@ Mecânica (toda memoizada):
    mais folga.
 7. `rows.length === 0` (após filtro) → `EmptyState`.
 
-### 7.2 `ExecutionTablePanel` (`execution-breakdown-panel.tsx:243-329`)
+### 7.2 `ExecutionTablePanel` (`execution-breakdown-panel.tsx`)
 
-> **Sem uso desde 2026-10-01**: servia à aba `Tabela`, que continua retirada
-> (seção 9, item 26).
+Reutilizada na aba `Créditos adicionais` (`BudgetCreditsPanel`) com colunas de
+`BudgetChangeRow` (`Dotação inicial`, `Acréscimos (+)`, `Reduções (−)`,
+`Saldo líquido`, `Atualizada`) e formatação com sinal (`signedMoney`) e cores de
+`CHANGE_TEXT_COLORS`. (Ficou sem uso entre 2026-10-01 e 2026-12-07 após a saída
+da aba `Tabela`, seção 9, item 26.)
 
-Props: `title`, `description`, `rows`, `metric`, `entityLabel` (cabeçalho da 1ª
-coluna), `countLabel` ("Linhas"/"Ações"), `moneyColumns = MONEY_COLUMNS`
-(padrão: Dotação inicial, Atualizada, Empenhado, Liquidado, Pago — a ordem é o
-ciclo da despesa), `hideRate = false`, `className?`.
+Props: `title`, `description`, `rows`, `metric` (`TableMetric`: `ExecutionMetric`
+ou `'increases' | 'reductions' | 'netChange'`), `sortOrder?` (`'desc' | 'asc' |
+'abs-desc'`), `entityLabel` (cabeçalho da 1ª coluna), `countLabel`
+("Linhas"/"Ações"), `moneyColumns = MONEY_COLUMNS` (padrão: Dotação inicial,
+Atualizada, Empenhado, Liquidado, Pago — a ordem é o ciclo da despesa),
+`hideRate = false`, `subLabel?`, `formatLabel?`, `emptyMessage?`, `footer?`,
+`className?`.
 
 Mecânica:
 
@@ -1165,6 +1189,9 @@ escrito no componente, e a geometria mora em `src/lib/chart-geometry.ts`
 - **`WaffleChart`** — 100 quadradinhos, cada um 1% (`waffleCells`, maior resto).
 - **`LollipopList`** — ranking em pirulito (haste fina e ponto), em HTML para
   caber em coluna estreita.
+- **`HorizontalBarList`** — ranking em barras horizontais preenchidas sobre
+  trilha sutil, usando os mesmos `RankItem` e tooltips de `LollipopList`; usada
+  nos rankings da aba `Créditos adicionais`.
 - **`DumbbellChart`** — halteres da dotação: círculo vazado = inicial (lei),
   cheio = atualizada, azul se cresceu e vermelho se caiu (`CHANGE_COLORS`), com o
   saldo à direita (`CHANGE_TEXT_COLORS`). Tooltip com o saldo em destaque e os
@@ -1446,6 +1473,10 @@ Violação de qualquer item é motivo para rejeitar a mudança:
 
 1. **Nenhuma biblioteca nova** (gráfico, CSS, utilitário) sem justificativa
    escrita neste documento. Recharts é a única biblioteca de gráficos do módulo.
+   *Exceção registrada:* `jspdf` + `jspdf-autotable` foram adicionadas para gerar
+   o relatório executivo em PDF da aba `Créditos adicionais` (`credits-pdf-export.ts`),
+   importadas dinamicamente apenas no clique do botão para não pesar o bundle
+   inicial nem entrar no código server/worker.
 2. *(Retirado em 2026-10-14 junto com o contrato visual — seção 4.)*
 3. *(Retirado em 2026-10-14 junto com o contrato visual — seção 4.)*
 4. *(Retirado em 2026-10-14 junto com o contrato visual — seção 4.)*
@@ -1472,9 +1503,8 @@ Violação de qualquer item é motivo para rejeitar a mudança:
     elas alimentam. `PayrollSnapshot`/`PayrollGroup` e `RevenueMonth` são
     escritas só pelos jobs de coleta (seção 8), nunca por rota do módulo.
 13. **Nenhuma tabela nova ad-hoc com markup próprio** onde `ExecutionTablePanel`
-    serve (com `moneyColumns`/`hideRate`). O componente está sem uso desde
-    2026-10-01 (seção 9, item 26), mas segue sendo o caminho para qualquer
-    tabela de agregação que volte ao módulo.
+    serve (com `moneyColumns`/`hideRate`). É o caminho padrão para tabelas de
+    agregação no módulo (usada hoje em `Créditos adicionais`).
 14. *(Retirado em 2026-10-14 junto com o contrato visual — seção 4.)*
 15. *(Retirado em 2026-10-14 junto com o contrato visual — seção 4.)*
 16. *(Retirado em 2026-10-14 junto com o contrato visual — seção 4.)*
@@ -1502,8 +1532,9 @@ Violação de qualquer item é motivo para rejeitar a mudança:
    opções passam a refletir apenas o QDD do ano escolhido.
 6. Somatórios conferem: para o QDD vigente, a soma dos buckets de cada
    agregação em uso (hoje, as da visão `Órgão` — categoria, fonte, ação e
-   elemento — e as da aba `Gráficos` — elemento, fonte, órgão, ação e créditos
-   adicionais, cujo `netChange` fecha com atualizada − inicial, seção 6.7; os
+   elemento —, as da aba `Gráficos` — elemento, fonte, órgão, ação e créditos
+   adicionais — e as da aba `Créditos adicionais` — órgão, ação, fonte e grupo
+   de despesa, cujo `netChange` fecha com atualizada − inicial, seção 6.7; os
    "Demais" de rosca e quadradinhos fecham com o total real) fecha
    com o total geral (nada descartado, nada duplicado) — e isso
    vale **em cada exercício**, não só no corrente.
@@ -1585,6 +1616,9 @@ atualizar este documento.
 | `src/lib/functional-classification.ts` | emenda, filtros funcionais |
 | `src/lib/expense-breakdown.ts` | limpeza de descrição, linhas por conta+fonte |
 | `src/lib/execution-export.ts` | exportação XLSX/CSV/JSON do recorte filtrado (client-side) |
+| `src/lib/credits-report.ts` | agregações, ordenação e resumo da aba Créditos adicionais (compartilhados entre tela e PDF) |
+| `src/lib/credits-pdf-export.ts` | geração client-side do relatório executivo em PDF (`jspdf` + `jspdf-autotable`, import dinâmico) |
+| `src/components/domain/budget-credits-panel.tsx` | painel da aba `Créditos adicionais` (`HorizontalBarList`, `DumbbellChart`, `ExecutionTablePanel`) |
 | `src/lib/organization-acronym.ts` | siglas |
 | `src/components/domain/execution-breakdown-panel.tsx` | cartões da aba `Gráficos`: `ExecutionChartCard`, gráficos do ciclo, dispersão e `BudgetChangeChart`; `ExecutionTablePanel` sem uso desde 2026-10-01 (seção 9, item 26) |
 | `src/components/domain/fiscal-secretariat-view.tsx` | visão por órgão |

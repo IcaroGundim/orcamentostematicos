@@ -535,50 +535,184 @@ export interface BudgetChangeRow extends ExecutionRow {
   netChange: number;
 }
 
+export interface ActionBudgetChangeRow extends BudgetChangeRow {
+  organizationCode: string;
+  organizationAcronym: string;
+  unitCode: string;
+  unitName: string;
+  projectActivity: string;
+  application: string;
+  /** Quantidade de linhas da ação que receberam acréscimo (delta > 0). */
+  increasedLinesCount: number;
+}
+
+type LineChangeDescriptor = {
+  key: string;
+  label: string;
+  shortLabel: string;
+  chartLabel?: string;
+};
+
+function accumulateLineChange(
+  change: { increases: number; reductions: number; increasedLinesCount: number },
+  initialBudget: number,
+  updatedBudget: number,
+): void {
+  const delta = updatedBudget - initialBudget;
+  if (delta > 0) {
+    change.increases += delta;
+    change.increasedLinesCount += 1;
+  } else if (delta < 0) {
+    change.reductions += delta;
+  }
+}
+
 /**
- * Alterações da dotação por órgão: acréscimos e reduções, linha a linha do QDD.
+ * Núcleo comum das agregações de créditos adicionais e reduções por linha do QDD.
  *
  * A coluna "Suplementado" do QDD já vem líquida por linha (inicial + suplementado =
- * atualizada, e há linhas negativas), então o arquivo não separa, dentro de uma
- * linha, o crédito adicional da anulação que o financiou. Por isso `increases` e
- * `reductions` são limites inferiores dos fluxos brutos; só o saldo é exato.
- *
- * A alteração sai de `updatedBudget − initialBudget`, e não de `supplemented`: assim
- * a soma de `netChange` fecha com os KPIs por construção, mesmo em dado sem a coluna.
+ * atualizada, e há linhas negativas), então `increases` e `reductions` são limites
+ * inferiores dos fluxos brutos; só o saldo (`netChange`) é exato.
  */
-export function aggregateBudgetChangesByOrganization(actions: BudgetAction[]): BudgetChangeRow[] {
+function aggregateBudgetChangesByLines(
+  actions: BudgetAction[],
+  describe: (action: BudgetAction, line: ExpenseLine) => LineChangeDescriptor,
+): BudgetChangeRow[] {
   const map = new Map<string, Bucket>();
-  const changes = new Map<string, { increases: number; reductions: number }>();
+  const changes = new Map<string, { increases: number; reductions: number; increasedLinesCount: number }>();
   for (const action of actions) {
-    const name = action.organizationName?.trim() || action.organizationCode;
-    const acronym = organizationAcronym(action.organizationCode, name);
-    const bucket = bucketOf(
-      map,
-      action.organizationCode,
-      `${action.organizationCode} — ${name}`,
-      acronym,
-      acronym,
-    );
-    let change = changes.get(action.organizationCode);
-    if (!change) {
-      change = { increases: 0, reductions: 0 };
-      changes.set(action.organizationCode, change);
-    }
     for (const line of action.expenseLines ?? []) {
+      const desc = describe(action, line);
+      const bucket = bucketOf(map, desc.key, desc.label, desc.shortLabel, desc.chartLabel);
       bucket.count += 1;
       addTotals(bucket, line);
-      const delta = line.updatedBudget - line.initialBudget;
-      if (delta > 0) change.increases += delta;
-      else if (delta < 0) change.reductions += delta;
+      let change = changes.get(desc.key);
+      if (!change) {
+        change = { increases: 0, reductions: 0, increasedLinesCount: 0 };
+        changes.set(desc.key, change);
+      }
+      accumulateLineChange(change, line.initialBudget, line.updatedBudget);
     }
   }
   return finish(map).map((row) => {
-    const change = changes.get(row.key) ?? { increases: 0, reductions: 0 };
+    const change = changes.get(row.key) ?? { increases: 0, reductions: 0, increasedLinesCount: 0 };
     return {
       ...row,
       increases: change.increases,
       reductions: change.reductions,
       netChange: row.updatedBudget - row.initialBudget,
+    };
+  });
+}
+
+/**
+ * Alterações da dotação por órgão: acréscimos e reduções, linha a linha do QDD.
+ *
+ * A alteração sai de `updatedBudget − initialBudget`, e não de `supplemented`: assim
+ * a soma de `netChange` fecha com os KPIs por construção, mesmo em dado sem a coluna.
+ */
+export function aggregateBudgetChangesByOrganization(actions: BudgetAction[]): BudgetChangeRow[] {
+  return aggregateBudgetChangesByLines(actions, (action) => {
+    const name = action.organizationName?.trim() || action.organizationCode;
+    const acronym = organizationAcronym(action.organizationCode, name);
+    return {
+      key: action.organizationCode,
+      label: `${action.organizationCode} — ${name}`,
+      shortLabel: acronym,
+      chartLabel: acronym,
+    };
+  });
+}
+
+/**
+ * Alterações da dotação por ação orçamentária, calculando acréscimos e reduções
+ * linha a linha (para preservar movimentos opostos dentro da mesma ação) e mantendo
+ * o fechamento com os totais da ação.
+ */
+export function aggregateBudgetChangesByAction(actions: BudgetAction[]): ActionBudgetChangeRow[] {
+  const map = new Map<string, Bucket>();
+  const metaById = new Map<
+    string,
+    {
+      organizationCode: string;
+      organizationAcronym: string;
+      unitCode: string;
+      unitName: string;
+      projectActivity: string;
+      application: string;
+      increases: number;
+      reductions: number;
+      increasedLinesCount: number;
+    }
+  >();
+
+  for (const action of actions) {
+    const application = action.application?.trim() || 'Sem descrição';
+    const orgName = action.organizationName?.trim() || action.organizationCode;
+    const acronym = organizationAcronym(action.organizationCode, orgName);
+    const bucket = bucketOf(
+      map,
+      action.id,
+      `${action.projectActivity} — ${application}`,
+      application,
+    );
+    const lines = action.expenseLines ?? [];
+    const change = { increases: 0, reductions: 0, increasedLinesCount: 0 };
+    if (lines.length > 0) {
+      for (const line of lines) {
+        accumulateLineChange(change, line.initialBudget, line.updatedBudget);
+      }
+      bucket.count += lines.length;
+    } else {
+      accumulateLineChange(change, action.totals.initialBudget, action.totals.updatedBudget);
+      bucket.count += 1;
+    }
+    addTotals(bucket, action.totals);
+    metaById.set(action.id, {
+      organizationCode: action.organizationCode,
+      organizationAcronym: acronym,
+      unitCode: action.unitCode,
+      unitName: action.unitName,
+      projectActivity: action.projectActivity,
+      application,
+      ...change,
+    });
+  }
+
+  return finish(map).map((row) => {
+    const meta = metaById.get(row.key)!;
+    return {
+      ...row,
+      ...meta,
+      netChange: row.updatedBudget - row.initialBudget,
+    };
+  });
+}
+
+/** Alterações da dotação por fonte de recurso, linha a linha do QDD. */
+export function aggregateBudgetChangesBySource(actions: BudgetAction[]): BudgetChangeRow[] {
+  const year = exerciseYearOf(actions);
+  return aggregateBudgetChangesByLines(actions, (_, line) => {
+    const code = normalizeSourceCode(line.source) || 'Sem fonte';
+    const name = getFonteLabel(code, year) ?? 'Fonte não catalogada';
+    return {
+      key: code,
+      label: `${code} — ${name}`,
+      shortLabel: name,
+    };
+  });
+}
+
+/** Alterações da dotação por grupo de natureza da despesa, linha a linha do QDD. */
+export function aggregateBudgetChangesByGroup(actions: BudgetAction[]): BudgetChangeRow[] {
+  return aggregateBudgetChangesByLines(actions, (_, line) => {
+    const nature = parseExpenseAccount(line.expenseAccount);
+    const code = nature ? nature.groupCode : 'SEM_CLASSIFICACAO';
+    const name = nature ? EXPENSE_GROUPS[code] ?? `Grupo ${code}` : 'Sem classificação';
+    return {
+      key: code,
+      label: nature ? `${code} — ${name}` : name,
+      shortLabel: name,
     };
   });
 }

@@ -3,6 +3,7 @@
 import {
   ArrowLeftIcon,
   DownloadIcon,
+  FileDownIcon,
   LogOutIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -12,6 +13,8 @@ import { Suspense, memo, useCallback, useEffect, useMemo, useState } from 'react
 import { toast } from 'sonner';
 import { PayrollPanel, type PayrollDto } from '@/components/domain/payroll-panel';
 import { RevenuePanel } from '@/components/domain/revenue-panel';
+import { BudgetCreditsPanel } from '@/components/domain/budget-credits-panel';
+import type { CreditFocus } from '@/lib/credits-report';
 import { FunctionalClassificationFilters } from '@/components/domain/functional-classification-filters';
 import { FiscalSecretariatView } from '@/components/domain/fiscal-secretariat-view';
 import {
@@ -100,7 +103,7 @@ type ViewId = 'geral' | 'amendments';
  * mesma data e voltou em 2026-10-14 (contrato, seção 9, item 26). `Receitas` entrou em
  * 2026-10-15, por último: depois do ciclo da despesa (seção 9, item 15).
  */
-type ContentView = 'actions' | 'overview' | 'fiscal' | 'payroll' | 'revenue';
+type ContentView = 'actions' | 'overview' | 'credits' | 'fiscal' | 'payroll' | 'revenue';
 
 const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'geral', label: 'Geral' },
@@ -110,6 +113,7 @@ const VIEWS: { id: ViewId; label: string }[] = [
 const CONTENT_VIEWS: { id: ContentView; label: string }[] = [
   { id: 'actions', label: 'Ações' },
   { id: 'overview', label: 'Gráficos' },
+  { id: 'credits', label: 'Créditos adicionais' },
   { id: 'fiscal', label: 'Órgão' },
   { id: 'payroll', label: 'Folha de pagamento' },
   { id: 'revenue', label: 'Receitas' },
@@ -125,7 +129,7 @@ const gridClass = 'grid grid-cols-1 gap-x-10 gap-y-8 px-6 pb-10 pt-8 xl:px-10 mi
 /** Margem lateral única da página (contrato, seção 3). */
 const pagePadding = 'px-6 xl:px-10';
 
-/** "Ações, Gráficos, Órgão, Folha de pagamento e Receitas" — derivado para não desatualizar o rótulo. */
+/** "Ações, Gráficos, Créditos adicionais, Órgão, Folha de pagamento e Receitas" — derivado para não desatualizar o rótulo. */
 const CONTENT_VIEWS_LABEL = new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(
   CONTENT_VIEWS.map((item) => item.label),
 );
@@ -402,6 +406,8 @@ function OrcamentoPageContent() {
   const [revenueError, setRevenueError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json'>('xlsx');
+  const [creditFocus, setCreditFocus] = useState<CreditFocus>('increases');
+  const [isExportingCreditsPdf, setIsExportingCreditsPdf] = useState(false);
 
   const [organizationCode, setOrganizationCode] = useState(allValue);
   const [unitFilter, setUnitFilter] = useState(allValue);
@@ -844,6 +850,79 @@ function OrcamentoPageContent() {
     }
   }, [dimensionActions, exportFormat, loadedYear, year]);
 
+  // Relatório PDF dos créditos adicionais sob o recorte, filtros e ordenação ativos.
+  // Importação dinâmica mantém jsPDF fora do bundle inicial da rota.
+  const handleExportCreditsPdf = useCallback(async () => {
+    if (dimensionActions.length === 0) {
+      toast.error('Não há ações correspondentes aos filtros aplicados para gerar o relatório.');
+      return;
+    }
+    const exportYear = loadedYear ?? year;
+    if (exportYear == null) {
+      toast.error('Aguarde o carregamento dos dados antes de gerar o relatório.');
+      return;
+    }
+    const filterDescriptions: string[] = [];
+    if (organizationCode !== allValue) {
+      const label =
+        organizationOptions.find((item) => item.value === organizationCode)?.label ?? organizationCode;
+      filterDescriptions.push(`Órgão: ${label}`);
+    }
+    if (unitFilter !== allValue) {
+      const label = unitOptions.find((item) => item.value === unitFilter)?.label ?? unitFilter;
+      filterDescriptions.push(`Unidade: ${label}`);
+    }
+    if (sourceFilter !== allValue) {
+      const label = sourceOptions.find((item) => item.value === sourceFilter)?.label ?? sourceFilter;
+      filterDescriptions.push(`Fonte: ${label}`);
+    }
+    if (functionFilter !== allValue) {
+      filterDescriptions.push(`Função: ${functionFilter}`);
+    }
+    if (subfunctionFilter !== allValue) {
+      filterDescriptions.push(`Subfunção: ${subfunctionFilter}`);
+    }
+    if (search.trim()) {
+      filterDescriptions.push(`Busca: "${search.trim()}"`);
+    }
+
+    setIsExportingCreditsPdf(true);
+    try {
+      const { exportCreditsPdf } = await import('@/lib/credits-pdf-export');
+      const result = exportCreditsPdf({
+        actions: dimensionActions,
+        year: exportYear,
+        isAmendments: view === 'amendments',
+        focus: creditFocus,
+        vigenteImport: metadata?.vigenteImport ?? null,
+        filterDescriptions,
+      });
+      toast.success(
+        `Relatório PDF gerado (${result.pages} página(s), ${result.movedActionsCount.toLocaleString('pt-BR')} ação(ões) alteradas).`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao gerar relatório PDF.');
+    } finally {
+      setIsExportingCreditsPdf(false);
+    }
+  }, [
+    creditFocus,
+    dimensionActions,
+    functionFilter,
+    loadedYear,
+    metadata?.vigenteImport,
+    organizationCode,
+    organizationOptions,
+    search,
+    sourceFilter,
+    sourceOptions,
+    subfunctionFilter,
+    unitFilter,
+    unitOptions,
+    view,
+    year,
+  ]);
+
   // Dotação de fonte 100 dos Poderes no QDD carregado, para o duodécimo da aba
   // Receitas: só vale para o ano do QDD (o painel compara com a receita do mesmo ano).
   const branchAppropriations = useMemo(
@@ -985,6 +1064,19 @@ function OrcamentoPageContent() {
               </Button>
             </PopoverContent>
           </Popover>
+        </div>
+      ) : contentView === 'credits' ? (
+        <div className="flex shrink-0 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="border-[#c3c6bf] bg-white text-[#4a504b] shadow-none hover:bg-stone-100"
+            onClick={() => void handleExportCreditsPdf()}
+            disabled={isExportingCreditsPdf || dimensionActions.length === 0}
+          >
+            <FileDownIcon data-icon="inline-start" />
+            {isExportingCreditsPdf ? 'Gerando PDF…' : 'Gerar relatório PDF'}
+          </Button>
         </div>
       ) : null}
     </div>
@@ -1219,6 +1311,16 @@ function OrcamentoPageContent() {
                   />
                 </TabsContent>
               </Tabs>
+            </TabsContent>
+
+            <TabsContent value="credits" forceMount>
+              <BudgetCreditsPanel
+                actions={dimensionActions}
+                pagePadding={pagePadding}
+                isAmendments={isAmendmentsDimension}
+                focus={creditFocus}
+                onFocusChange={setCreditFocus}
+              />
             </TabsContent>
 
             <TabsContent value="fiscal" forceMount>

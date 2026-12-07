@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import {
   Bar,
   BarChart,
@@ -333,28 +333,63 @@ export const ExecutionChartCard = memo(function ExecutionChartCard({
 
 // ── Tabela em largura total (abaixo da grade) ────────────────────────────────
 
-export type ExecutionTablePanelProps = {
+/** Colunas numéricas aceitas pela tabela de agregação (estágios ou variações de dotação). */
+export type TableMetric = ExecutionMetric | 'increases' | 'reductions' | 'netChange';
+
+function sortTableRows<Row extends ExecutionRow>(
+  rows: Row[],
+  metric: TableMetric,
+  sortOrder: 'desc' | 'asc' | 'abs-desc' = 'desc',
+): Row[] {
+  const valueOf = (row: Row) => Number((row as unknown as Record<string, unknown>)[metric] ?? 0);
+  return [...rows].sort((a, b) => {
+    const va = valueOf(a);
+    const vb = valueOf(b);
+    if (sortOrder === 'asc') return va - vb;
+    if (sortOrder === 'abs-desc') return Math.abs(vb) - Math.abs(va);
+    return vb - va;
+  });
+}
+
+export type ExecutionTablePanelProps<Row extends ExecutionRow = ExecutionRow> = {
   title: string;
   description: string;
-  rows: ExecutionRow[];
+  rows: Row[];
   /** Métrica que ordena a tabela — a mesma dos gráficos, para as duas leituras baterem. */
-  metric: ExecutionMetric;
+  metric: TableMetric;
+  /** Direção da ordenação (padrão: maior primeiro). */
+  sortOrder?: 'desc' | 'asc' | 'abs-desc';
   /** Cabeçalho da primeira coluna, ex.: "Elemento de despesa". */
   entityLabel: string;
   /** Cabeçalho da coluna de contagem, ex.: "Linhas" ou "Ações". */
   countLabel: string;
   /**
    * Colunas de valor. O padrão são os estágios da despesa orçamentária; outros
-   * domínios (a folha de pagamento, por exemplo) passam as suas para os cabeçalhos
-   * não mentirem sobre o que a coluna contém.
+   * domínios (folha de pagamento, créditos adicionais) passam as suas para os
+   * cabeçalhos não mentirem sobre o que a coluna contém.
    */
   moneyColumns?: MoneyColumn[];
   /** Oculta a coluna de percentual, que só faz sentido na execução orçamentária. */
   hideRate?: boolean;
+  /** Subtítulo opcional exibido sob o nome da linha (ex.: órgão e unidade da ação). */
+  subLabel?: (row: Row) => string | undefined;
+  /** Formatação opcional da célula principal (ex.: `readableName` nas linhas do QDD). */
+  formatLabel?: (row: Row) => string;
+  /** Mensagem concreta quando `rows` é vazio. */
+  emptyMessage?: string;
+  /** Rodapé opcional (ex.: paginação/expansão de listas grandes). */
+  footer?: ReactNode;
   className?: string;
 };
 
-export type MoneyColumn = { metric: ExecutionMetric; header: string };
+export type MoneyColumn = {
+  metric: TableMetric;
+  header: string;
+  /** Formatação opcional da célula (padrão: `formatMoney`). */
+  format?: (value: number) => string;
+  /** Cor opcional conforme o valor (ex.: `CHANGE_TEXT_COLORS`). */
+  tone?: (value: number) => string | undefined;
+};
 
 /** Colunas de valor padrão, na ordem do ciclo da despesa orçamentária. */
 const MONEY_COLUMNS: MoneyColumn[] = [
@@ -366,20 +401,30 @@ const MONEY_COLUMNS: MoneyColumn[] = [
 ];
 
 /** Memoizado pelo mesmo motivo do {@link ExecutionChartCard}. */
-export const ExecutionTablePanel = memo(function ExecutionTablePanel({
+function ExecutionTablePanelInner<Row extends ExecutionRow = ExecutionRow>({
   title,
   description,
   rows,
   metric,
+  sortOrder = 'desc',
   entityLabel,
   countLabel,
   moneyColumns = MONEY_COLUMNS,
   hideRate = false,
+  subLabel,
+  formatLabel,
+  emptyMessage,
+  footer,
   className,
-}: ExecutionTablePanelProps) {
-  const sortedRows = useMemo(() => sortByMetric(rows, metric), [rows, metric]);
+}: ExecutionTablePanelProps<Row>) {
+  const sortedRows = useMemo(
+    () => sortTableRows(rows, metric, sortOrder),
+    [rows, metric, sortOrder],
+  );
 
-  if (rows.length === 0) return <EmptyState title={title} description={description} />;
+  if (rows.length === 0) {
+    return <EmptyState title={title} description={description} message={emptyMessage} />;
+  }
 
   return (
     <Card size="sm" className={cn('flex min-h-0 flex-col', PANEL_CLASS, className)}>
@@ -393,7 +438,7 @@ export const ExecutionTablePanel = memo(function ExecutionTablePanel({
             {sortedRows.length === 1 ? '' : 's'}
           </span>
         </CardTitle>
-        <CardDescription>{description}</CardDescription>
+        <CardDescription className="text-marca-contraste/80">{description}</CardDescription>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col gap-0 px-0">
         {/* O teto próprio garante rolagem mesmo quando o contêiner pai não limita a
@@ -417,39 +462,57 @@ export const ExecutionTablePanel = memo(function ExecutionTablePanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sortedRows.map((row) => (
-                <TableRow key={row.key} className="odd:bg-stone-50/60">
-                  <TableCell className="font-medium">{row.label}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {row.count.toLocaleString('pt-BR')}
-                  </TableCell>
-                  {moneyColumns.map((column) => (
-                    <TableCell
-                      key={column.metric}
-                      className={cn(
-                        'text-right tabular-nums',
-                        column.metric === metric && 'font-semibold',
-                      )}
-                    >
-                      {formatMoney(row[column.metric])}
+              {sortedRows.map((row) => {
+                const sub = subLabel?.(row);
+                const text = formatLabel ? formatLabel(row) : row.label;
+                return (
+                  <TableRow key={row.key} className="odd:bg-stone-50/60">
+                    <TableCell className="max-w-[34rem] whitespace-normal font-medium">
+                      <span className="block" title={row.label}>
+                        {text}
+                      </span>
+                      {sub ? (
+                        <span className="block text-xs font-normal text-muted-foreground">{sub}</span>
+                      ) : null}
                     </TableCell>
-                  ))}
-                  {hideRate ? null : (
                     <TableCell className="text-right tabular-nums">
-                      {rateFormatter.format(row.executionRate)}
-                      %
+                      {row.count.toLocaleString('pt-BR')}
                     </TableCell>
-                  )}
-                </TableRow>
-              ))}
+                    {moneyColumns.map((column) => {
+                      const val = Number((row as unknown as Record<string, unknown>)[column.metric] ?? 0);
+                      const color = column.tone?.(val);
+                      return (
+                        <TableCell
+                          key={column.metric}
+                          className={cn(
+                            'text-right tabular-nums whitespace-nowrap',
+                            column.metric === metric && 'font-semibold',
+                          )}
+                          style={color ? { color } : undefined}
+                        >
+                          {(column.format ?? formatMoney)(val)}
+                        </TableCell>
+                      );
+                    })}
+                    {hideRate ? null : (
+                      <TableCell className="text-right tabular-nums">
+                        {rateFormatter.format(row.executionRate)}
+                        %
+                      </TableCell>
+                    )}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
-
+        {footer}
       </CardContent>
     </Card>
   );
-});
+}
+
+export const ExecutionTablePanel = memo(ExecutionTablePanelInner) as typeof ExecutionTablePanelInner;
 
 // ── Barras empilhadas do ciclo da despesa ────────────────────────────────────
 
