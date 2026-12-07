@@ -202,10 +202,52 @@ async function fullAjax(endpoint, state, payload, authToken, etapa) {
   }
 }
 
+// Em manutenção programada o SICAF continua servindo a tela de login, mas o GXState traz
+// `"SistemaBloqueado":true` e o aviso em `SistemaMensagemBloqueio` (HTML escapado). O POST
+// do login volta para a própria tela — antes isso virava "Confira SICAF_CPF/SICAF_SENHA",
+// que mandou procurar senha errada em 26/11/2026 (manutenção das 08h às 10h). Devolve o
+// texto do aviso ou null.
+function avisoManutencao(html) {
+  if (!/"SistemaBloqueado"\s*:\s*true/.test(html)) return null;
+  const match = html.match(/"SistemaMensagemBloqueio"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  if (!match) return 'sem texto de aviso';
+  let texto;
+  try {
+    texto = JSON.parse(`"${match[1]}"`);
+  } catch {
+    texto = match[1];
+  }
+  return (
+    texto
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+      .replace(/&amp;/g, '&')
+      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+      .replace(/<[^>]*>/g, ' ')
+      .split('\n')
+      .map((linha) => linha.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .join(' | ') || 'sem texto de aviso'
+  );
+}
+
+function falharSeEmManutencao(html, momento) {
+  const aviso = avisoManutencao(html);
+  if (!aviso) return;
+  throw new Error(
+    `SICAF em manutenção (detectado ${momento}); as credenciais não foram recusadas. ` +
+      `Aviso do SICAF: ${aviso}. Rode a coleta de novo depois do restabelecimento.`,
+  );
+}
+
 async function login() {
   console.log('• Login no SICAF…');
   const inicial = await req('GET', 'app.sicaf');
   const htmlInicial = await responseText(inicial);
+  // Checado ANTES do POST: em manutenção não há por que mandar CPF/senha.
+  falharSeEmManutencao(htmlInicial, 'na tela de login');
   // O GX_STATE NÃO vai no POST: desde 11/2026 o WAF da SEFAZ devolve "Acesso bloqueado"
   // para POSTs que carregam o GXState inteiro (~12 KB, com HTML do chat dentro). O login
   // do GeneXus funciona sem ele — o próprio formulário aceita `GX_STATE=undefined` —, e
@@ -236,6 +278,8 @@ async function login() {
   // `res.ok`, mas os cookies de sessão já foram emitidos.
   if (res.status >= 400 || /FormLogin|Usu[aá]rio ou senha/i.test(html)) {
     dumpDebug('login-falhou', html);
+    // A manutenção pode começar entre o GET e o POST.
+    falharSeEmManutencao(html, 'na resposta do login');
     throw new Error('Falha na autenticação do SICAF. Confira SICAF_CPF/SICAF_SENHA.');
   }
   if (!cookies.has('JSESSIONID')) {
@@ -272,10 +316,15 @@ async function selecionarExercicio(qdd) {
   console.log(`• Trocando o contexto do SICAF de ${atual ?? '?'} para ${EXERCICIO}…`);
   const masterAuth = state['GX_AUTH_WWPBASEOBJECTS.WORKWITHPLUSMASTERPAGE'];
   const usuarioId = Number(state.vUSUARIOID_MPAGE);
+  const usuarioHash = state.gxhash_vUSUARIOID_MPAGE;
   const entidade = Number(state.vENTIDADE_MPAGE);
   if (!Number.isFinite(usuarioId) || !Number.isFinite(entidade)) {
     throw new Error('O SICAF não informou usuário/entidade para trocar o exercício.');
   }
+
+  // `workwithplusmasterpage.js` marca `vUSUARIOID_MPAGE` com `hsh:!0`: sem esse
+  // hash no array `hsh`, o GeneXus/Tomcat recusa a chamada AJAX com HTTP 403.
+  const usuarioHashes = usuarioHash ? [{ hsh: usuarioHash, row: '' }] : [];
 
   const dropdown = await fullAjax(
     'app.quadrodetalhadodespesa',
@@ -284,7 +333,7 @@ async function selecionarExercicio(qdd) {
       MPage: true,
       cmpCtx: '',
       parms: [usuarioId, entidade],
-      hsh: [],
+      hsh: usuarioHashes,
       objClass: 'wwpbaseobjects.workwithplusmasterpage',
       pkgName: 'app',
       events: ['DDC_EXERCICIO_MPAGE.ONLOADCOMPONENT_MPAGE'],
@@ -336,6 +385,7 @@ async function selecionarExercicio(qdd) {
       hsh: [
         { hsh: yearHash, row: rowId },
         { hsh: statusHash, row: rowId },
+        ...usuarioHashes,
       ],
       objClass: 'wcexercicio',
       pkgName: 'app',
@@ -363,7 +413,7 @@ async function selecionarExercicio(qdd) {
       MPage: true,
       cmpCtx: '',
       parms: ['BUSCAR_EXERCICIO', true, usuarioId, entidade],
-      hsh: [],
+      hsh: usuarioHashes,
       objClass: 'wwpbaseobjects.workwithplusmasterpage',
       pkgName: 'app',
       events: ['GLOBALEVENTS_MPAGE.BUSCAACAO_MPAGE'],

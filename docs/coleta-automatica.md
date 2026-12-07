@@ -62,9 +62,12 @@ O GitHub não garante o horário do agendamento. Em dias de carga, as execuçõe
 começar **horas depois** do previsto (backup, folha e receitas costumam rodar entre 10h e
 15h de Brasília). Isso é normal e não indica falha.
 
-A coleta do QDD tem um atraso a mais: ela espera a máquina da SEPLAN. Se às 05:00 a máquina
-estiver desligada, o job fica na fila e roda assim que alguém liga e entra no Windows (em
-24/11/2026, rodou às 07:43 de Rio Branco).
+A coleta do QDD tem um atraso a mais: ela espera a máquina da SEPLAN. E o atraso do GitHub
+pesa mais nela: desde 03/11/2026 o job agendado para as 05:00 só tem sido **criado entre
+~12h e 17h de Rio Branco**. Se nessa hora a máquina já estiver suspensa ou deslogada, o
+job fica na fila e só roda quando alguém liga e entra no Windows **no dia seguinte**. Exemplos:
+o de 23/11 rodou às 07:43 de 24/11; o de 25/11 (criado às 14:44, com a máquina suspensa desde
+13:20) rodou às 08:33 de 26/11 e caiu na manutenção do SICAF (seção 9.1).
 
 ---
 
@@ -122,7 +125,7 @@ está toda a curadoria. Os detalhes estão em [`ingestao-qdd-sicaf.md`](ingestao
 | 2 | **Backup** (`backup.mjs`) | Gera `backups/<data>/` a partir do banco | Job **para**: não publica sem ponto de retorno |
 | 3 | **Conferir o dump** | Exige `curadoria.json` existente e não vazio | Job **para** |
 | 4 | **Commit do backup** | Commita e dá push (com rebase, pois o `backup.yml` pode ter commitado antes) | Job **para** |
-| 5 | **Login no SICAF** | Sessão GeneXus com `SICAF_CPF` / `SICAF_SENHA`. O TLS usa o intermediário versionado (3.5) | Job falha; ver seção 9 |
+| 5 | **Login no SICAF** | Confere primeiro se o SICAF está em manutenção (3.5); se não estiver, abre a sessão GeneXus com `SICAF_CPF` / `SICAF_SENHA`. O TLS usa o intermediário versionado (3.5) | Job falha; ver seção 9.1. Em manutenção, falha **sem enviar** CPF e senha |
 | 6 | **Exercício** | Confirma que o SICAF está no exercício pedido (por padrão, o corrente) | Troca de exercício ainda dá 403 (seção 3.5) |
 | 7 | **Exportação** | Abre o QDD "Saldo Retroativo — Execução" (`app.quadrodetalhadodespesa`, `vTIPOREL=2`, acumulado até o mês) e dispara o `DOEXCEL` | Job falha |
 | 8 | **Validação do Excel** | Confere se é Excel, tem cabeçalho de QDD, é do exercício certo e não está vazio | Job falha **antes** de enviar |
@@ -227,9 +230,20 @@ segredo `APP_URL` (a Vercel direto).
   versionado em `apps/web/scripts/certs/sectigo-ov-r36.pem` e o `qdd.yml` o entrega ao Node
   por `NODE_EXTRA_CA_CERTS`. A verificação de TLS continua ligada. Para rodar o coletor à
   mão, defina a mesma variável antes do `node`.
+- **Manutenção programada.** A SEFAZ às vezes tira o SICAF do ar por algumas horas (em
+  26/11/2026, das 08h às 10h). Nesse período a tela de login continua abrindo, mas o estado
+  da página traz `"SistemaBloqueado":true` e o aviso em `SistemaMensagemBloqueio`, e todo
+  login volta para a própria tela. O coletor lê esse sinal **antes de enviar CPF e senha**
+  e falha com `SICAF em manutenção`, mostrando o aviso da SEFAZ (com a previsão de
+  restabelecimento). Não há horário de manutenção fixo no código: vale o que o SICAF
+  informar. O risco maior é o do job que ficou na fila da noite para o dia (seção 1.1) e
+  roda logo cedo, como em 26/11. Basta rodar de novo depois do restabelecimento.
 - **Depuração.** Quando o SICAF responde algo inesperado, o coletor salva a resposta em
-  `apps/web/scripts/.sicaf-debug/`, dentro da pasta de trabalho do runner, e tenta
-  anexá-la ao job como artefato `sicaf-debug` por 7 dias.
+  `apps/web/scripts/.sicaf-debug/`, dentro da pasta de trabalho do runner
+  (`C:\actions-runner\_work\orcamentostematicos\orcamentostematicos\`). **O arquivo só fica
+  lá até a próxima execução**, que limpa a pasta no checkout: leia-o logo depois da falha.
+  O passo *Guardar respostas de depuração* deveria anexá-lo ao job como artefato
+  `sicaf-debug`, mas hoje não anexa nada (pendência 7 da seção 10).
 
 ---
 
@@ -327,7 +341,7 @@ Entre 03/11 e 23/11/2026, a coleta do QDD falhou 14 vezes seguidas sem ninguém 
   revisão mais recente da base (do SICAF ou de upload manual), no fuso de Rio Branco, sem
   contar sábado e domingo.
   - *"QDD sem atualização há N dias úteis"*: nenhuma coleta chegou ao app. Runner
-    desligado, SICAF fora do ar, senha vencida ou certificado. Veja o log em Actions.
+    desligado, SICAF fora do ar ou em manutenção, senha vencida ou certificado. Veja o log em Actions.
   - *"Coleta do QDD aguardando a SEPLAN"*: a coleta rodou, mas a publicação automática
     recusou a prévia (travas da seção 3.2). Revise e confirme a prévia.
 - **Por que medir no painel, e não no workflow:** com a máquina do runner desligada o job
@@ -359,7 +373,8 @@ gh run view <id> --log-failed
 | `✗ fetch failed` + `causa: UND_ERR_CONNECT_TIMEOUT` com IP do SICAF | SICAF inacessível dessa rede | Conferir se o job rodou no runner da SEPLAN; testar o acesso ao SICAF dessa máquina |
 | `✗ fetch failed` + `causa: UNABLE_TO_VERIFY_LEAF_SIGNATURE` no login | O SICAF não mandou o intermediário e o Node não o achou | Conferir se o passo tem `NODE_EXTRA_CA_CERTS` e se o certificado da SEFAZ ainda é emitido pela *Sectigo CA OV R36* (seção 3.5). Se o emissor mudou, troque o PEM |
 | `✗ fetch failed` + `causa: UND_ERR_CONNECT_TIMEOUT` no **envio ao app** | `*.vercel.app` retido pelo FortiGate | Conferir se a variável `APP_URL_SEPLAN` existe e aponta para o Worker |
-| `Falha na autenticação do SICAF` | Senha errada ou expirada, **ou** bloqueio do WAF | Abrir o arquivo em `.sicaf-debug/`. Se for a página "Acesso bloqueado", acionar a SEFAZ com os IDs da página; se for a tela de login, revisar `SICAF_SENHA` |
+| `SICAF em manutenção (detectado …)` | O próprio SICAF está bloqueado para manutenção programada (`"SistemaBloqueado":true` na tela de login). As credenciais **não** foram testadas nem recusadas | Esperar o horário de restabelecimento que vem no aviso e rodar a coleta de novo (seção 8). **Não mexer na senha** |
+| `Falha na autenticação do SICAF` | Senha errada ou expirada, **ou** bloqueio do WAF | Abrir o arquivo em `.sicaf-debug/` (na máquina do runner, em `C:\actions-runner\_work\…\apps\web\scripts\.sicaf-debug\`; a próxima execução apaga). Se for a página "Acesso bloqueado", acionar a SEFAZ com os IDs da página; se for a tela de login, procurar `USUARIOQTDERROSENHA` (tentativas erradas contadas; o SICAF bloqueia a conta em 8) e revisar `SICAF_SENHA` |
 | `401` nas rotas do app | `SICAF_JOB_TOKEN` diferente entre o GitHub e a Vercel | Igualar os valores |
 | Job verde, mas o painel não mudou | Publicação **recusada** pelas travas (3.2) | Ver o motivo no log ("published: false") e revisar a prévia em `/seplan` |
 | `Backup ausente ou vazio` | `backup.mjs` falhou ou mudou o caminho | Corrigir antes de qualquer publicação; é proposital que pare aqui |
@@ -367,6 +382,11 @@ gh run view <id> --log-failed
 Desde 23/11/2026, o coletor imprime a **causa real** do erro (`causa: …`) abaixo do
 `fetch failed`. Antes, só aparecia `fetch failed`, o que escondia se o problema era de rede,
 de certificado ou de recusa.
+
+Desde 26/11/2026, o coletor confere o aviso de manutenção do SICAF **antes de enviar CPF e
+senha** (e de novo na resposta do login). Antes, a manutenção aparecia como `Falha na
+autenticação do SICAF. Confira SICAF_CPF/SICAF_SENHA`, o que levava a procurar uma senha
+errada que não existia (execução `45688138168`, manutenção das 08h às 10h de 26/11).
 
 ---
 
@@ -394,12 +414,12 @@ de certificado ou de recusa.
 - **Folha, receitas e backup** continuam nos servidores do GitHub, que alcançam o Portal da
   Transparência e o Neon sem problema. Não precisam do runner da SEPLAN.
 
-### Pendências conhecidas (atualizado em 24/11/2026)
+### Pendências conhecidas (atualizado em 26/11/2026)
 
 1. ~~Mesclar `ci/qdd-runner-seplan` na `main`.~~ **Feito em 23/11/2026.** A primeira coleta
    agendada pela `main` (24/11) falhou no TLS do SICAF (cadeia incompleta, seção 3.5).
    Corrigido com o intermediário versionado (commit `2c89dbe`) e validado no runner pela
-   execução `45451549182` (`dry_run`, 24/11). Falta só ver a primeira agendada passar de
+   execução `45451549182` (`dry_run`, 24/11). A agendada `45481242224` (24/11) passou de
    ponta a ponta, com publicação.
 2. Resolver com a SEFAZ o **403 na troca de exercício**. Depende da SEFAZ; o pedido
    está redigido em [`pedidos-sefaz.md`](pedidos-sefaz.md), **ainda não enviado**.
@@ -410,9 +430,18 @@ de certificado ou de recusa.
    Settings → Repository → Protected branches, permita *force push* na `main` (pode ser
    só por uma execução) e rode de novo o *Espelhar no GitLab*. Depois disso os pushes
    voltam a ser normais.
-6. **Disponibilidade do runner:** a coleta depende de uma estação ligada e logada. Se isso
-   virar problema, a saída é instalar o runner como serviço do Windows ou numa máquina
-   sempre ligada da rede da SEPLAN.
+6. **Disponibilidade do runner:** a coleta depende de uma estação ligada e logada. **Já virou
+   problema:** das três agendadas desde 23/11, duas esperaram de 15 a 18 horas na fila,
+   porque o GitHub cria o job à tarde (seção 1.1), depois que a estação foi suspensa. Uma
+   delas caiu na manutenção do SICAF. Um job que passe ~24h na fila é descartado, então a
+   coleta de sexta pode não chegar à segunda. Saídas, por ordem de esforço: impedir a
+   suspensão da estação; instalar o runner como serviço do Windows; ou levá-lo para uma
+   máquina sempre ligada da rede da SEPLAN.
+7. **Respostas de depuração não sobem como artefato.** O passo *Guardar respostas de
+   depuração* não envia nada: `.sicaf-debug/` começa com ponto e o `upload-artifact@v4`
+   ignora pastas ocultas por padrão. Não basta ligar `include-hidden-files`: o repositório é
+   público, e uma resposta depois do login pode trazer nomes ou dados de sessão. Por ora, o
+   arquivo só existe na máquina do runner até a execução seguinte.
 
 ---
 
