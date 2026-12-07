@@ -9,7 +9,7 @@ import {
   SearchIcon,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { Suspense, memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PayrollPanel, type PayrollDto } from '@/components/domain/payroll-panel';
 import { RevenuePanel } from '@/components/domain/revenue-panel';
@@ -83,7 +83,7 @@ import { getFonteLabel } from '@/lib/fontes-recursos';
 import { compactMoney, formatPercent, signedCompactMoney } from '@/lib/number-format';
 import { organizationAcronym } from '@/lib/organization-acronym';
 import { readableName } from '@/lib/readable-name';
-import { exerciseQuery, useExercise } from '@/lib/use-exercise';
+import { exerciseQuery, resolveLoadedYearMismatch, useExercise } from '@/lib/use-exercise';
 import { payrollHeadcountForQddScope } from '@/lib/payroll-scope';
 import type { RevenueDto } from '@/lib/revenue';
 import { cn } from '@/lib/utils';
@@ -417,6 +417,9 @@ function OrcamentoPageContent() {
   const [search, setSearch] = useState('');
 
   const { requestedYear, year, setYear } = useExercise(metadata?.currentYear);
+  const loadSeqRef = useRef(0);
+  const setYearRef = useRef(setYear);
+  setYearRef.current = setYear;
   /**
    * Exercício efetivamente carregado, conforme o servidor. Difere de `year` quando
    * a URL pede um exercício inexistente — nesse caso o servidor devolve o corrente,
@@ -425,37 +428,55 @@ function OrcamentoPageContent() {
   const loadedYear = metadata?.year ?? null;
 
   const load = useCallback(async () => {
+    const requestSeq = ++loadSeqRef.current;
+    const targetYear = requestedYear;
     setIsLoading(true);
     try {
       // `requestedYear` (e não `year`) para não recarregar quando o metadata chega.
-      const q = exerciseQuery(requestedYear);
+      const q = exerciseQuery(targetYear);
       const [loadedActions, loadedOrganizations, loadedMetadata] = await Promise.all([
         api<BudgetAction[]>(`/budget-actions${q}`),
         api<Organization[]>(`/organizations${q}`),
         api<Metadata>(`/metadata${q}`),
       ]);
+      if (requestSeq !== loadSeqRef.current) return;
       setActions(loadedActions);
       setOrganizations(loadedOrganizations);
       setMetadata(loadedMetadata);
+
+      // Se a URL pedia um exercício que não existe, o servidor devolveu o corrente:
+      // alinhar só após a resposta evita sobrescrever uma troca ainda em andamento.
+      const fallbackYear = resolveLoadedYearMismatch(targetYear, loadedMetadata.year);
+      if (fallbackYear != null) {
+        setYearRef.current(fallbackYear, loadedMetadata.currentYear);
+      }
 
       // A folha vem de fonte externa e é opcional: se a coleta ainda não rodou ou o
       // portal estiver fora do ar, o resto do painel não pode deixar de carregar.
       // Ela NÃO acompanha o exercício: mostra sempre o mês mais recente publicado.
       api<PayrollDto>('/payroll')
-        .then(setPayroll)
-        .catch(() => setPayroll(null));
+        .then((data) => {
+          if (requestSeq === loadSeqRef.current) setPayroll(data);
+        })
+        .catch(() => {
+          if (requestSeq === loadSeqRef.current) setPayroll(null);
+        });
 
       // Receitas: também externas (job semanal) e opcionais. Vêm todos os anos de uma
       // vez — a aba tem o próprio seletor de ano. Falha vira mensagem na própria aba.
       setRevenue(undefined);
       setRevenueError(null);
       api<{ summaries: RevenueDto[] }>('/revenue')
-        .then((response) => setRevenue(response.summaries))
-        .catch((error: unknown) =>
-          setRevenueError(error instanceof Error ? error.message : 'falha ao consultar a API.'),
-        );
+        .then((response) => {
+          if (requestSeq === loadSeqRef.current) setRevenue(response.summaries);
+        })
+        .catch((error: unknown) => {
+          if (requestSeq === loadSeqRef.current) {
+            setRevenueError(error instanceof Error ? error.message : 'falha ao consultar a API.');
+          }
+        });
     } finally {
-      setIsLoading(false);
+      if (requestSeq === loadSeqRef.current) setIsLoading(false);
     }
   }, [requestedYear]);
 
@@ -482,13 +503,6 @@ function OrcamentoPageContent() {
       );
     });
   }, [session, load]);
-
-  // Se a URL pedia um exercício que não existe, o servidor devolveu o corrente:
-  // alinhar a URL evita que o seletor mostre um ano que não é o dos dados.
-  useEffect(() => {
-    if (loadedYear == null || requestedYear == null) return;
-    if (loadedYear !== requestedYear) setYear(loadedYear);
-  }, [loadedYear, requestedYear, setYear]);
 
   // A estrutura do QDD muda entre exercícios: manter órgão/unidade/fonte de outro
   // ano deixaria a tela filtrada por algo que não existe no exercício escolhido.
@@ -1102,7 +1116,7 @@ function OrcamentoPageContent() {
             <div className="mr-2">
               <ExerciseSelect
                 exercises={metadata?.exercises ?? []}
-                year={loadedYear ?? year}
+                year={isLoading ? (year ?? loadedYear) : (loadedYear ?? year)}
                 onChange={changeYear}
                 disabled={isLoading}
               />

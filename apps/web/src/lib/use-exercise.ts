@@ -7,6 +7,33 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 export const EXERCISE_PARAM = 'exercicio';
 
 /**
+ * Monta a query string para o exercício selecionado preservando demais parâmetros.
+ * O exercício corrente não suja a URL: fica implícito, como antes.
+ */
+export function buildExerciseQuery(
+  search: string | URLSearchParams,
+  nextYear: number,
+  currentYear?: number | null,
+): string {
+  const params = new URLSearchParams(typeof search === 'string' ? search : search.toString());
+  if (currentYear != null && nextYear === currentYear) params.delete(EXERCISE_PARAM);
+  else params.set(EXERCISE_PARAM, String(nextYear));
+  return params.toString();
+}
+
+/**
+ * Resolve o ano de correção da URL somente quando o servidor devolveu um exercício
+ * diferente daquele pedido na própria requisição (`requestedYearAtFetch`).
+ */
+export function resolveLoadedYearMismatch(
+  requestedYearAtFetch: number | null,
+  loadedYear: number | null | undefined,
+): number | null {
+  if (requestedYearAtFetch == null || loadedYear == null) return null;
+  return loadedYear !== requestedYearAtFetch ? loadedYear : null;
+}
+
+/**
  * Exercício financeiro selecionado, guardado na URL (`?exercicio=2026`).
  *
  * A URL é a fonte da verdade porque o estado é global entre módulos, sobrevive a
@@ -39,12 +66,8 @@ export function useExercise(currentYear?: number | null) {
   const year = requestedYear ?? currentYear ?? null;
 
   const setYear = useCallback(
-    (next: number) => {
-      const params = new URLSearchParams(searchParams.toString());
-      // O exercício corrente não suja a URL: fica implícito, como antes.
-      if (currentYear != null && next === currentYear) params.delete(EXERCISE_PARAM);
-      else params.set(EXERCISE_PARAM, String(next));
-      const query = params.toString();
+    (next: number, resolvedCurrentYear?: number | null) => {
+      const query = buildExerciseQuery(searchParams, next, resolvedCurrentYear ?? currentYear);
       // `replace` para a troca de exercício não empilhar histórico a cada clique.
       router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     },
