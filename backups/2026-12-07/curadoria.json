@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-12-07T15:06:22.082Z",
+  "generatedAt": "2026-12-07T17:41:10.502Z",
   "counts": {
     "thematicAssignments": 259,
     "actionValidations": 259,
     "validationCycles": 3,
-    "budgetImports": 1,
-    "budgetImportRevisions": 46,
-    "fiscalYears": 1,
-    "exerciseOrganizations": 33,
-    "exerciseUnits": 130,
-    "exerciseUnitExecutors": 130
+    "budgetImports": 2,
+    "budgetImportRevisions": 47,
+    "fiscalYears": 2,
+    "exerciseOrganizations": 66,
+    "exerciseUnits": 254,
+    "exerciseUnitExecutors": 254
   },
   "thematicAssignments": [
     {
@@ -9961,6 +9961,16 @@
       "status": "VIGENTE",
       "actionCount": 1776,
       "importedAt": "2026-12-04T18:44:35.674Z"
+    },
+    {
+      "id": "import-dd6cea55-9ba3-4d7a-8436-ca5b7dc71459",
+      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261207.xls",
+      "year": 2025,
+      "referenceMonth": 12,
+      "periodType": "ACUMULADO_ANUAL",
+      "status": "VIGENTE",
+      "actionCount": 1367,
+      "importedAt": "2026-12-07T15:09:41.128Z"
     }
   ],
   "budgetImportRevisions": [
@@ -10653,6 +10663,21 @@
       "source": "SICAF",
       "updatedBy": null,
       "createdAt": "2026-12-04T18:44:35.674Z"
+    },
+    {
+      "id": "cmxdephmh0000rcigv2e4iamr",
+      "importId": "import-dd6cea55-9ba3-4d7a-8436-ca5b7dc71459",
+      "legacyImportId": null,
+      "confirmationKey": "sicafpreview-67e2cc78-0cae-41b9-8181-7930a657ddb7",
+      "year": 2025,
+      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261207.xls",
+      "referenceMonth": 12,
+      "periodType": "ACUMULADO_ANUAL",
+      "rowCount": 9279,
+      "actionCount": 1367,
+      "source": "SICAF",
+      "updatedBy": null,
+      "createdAt": "2026-12-07T15:09:41.128Z"
     }
   ],
   "fiscalYears": [
@@ -10661,6 +10686,13 @@
       "comparisonOnly": false,
       "createdAt": "2026-08-21T20:59:35.388Z",
       "updatedAt": "2026-08-21T20:59:35.388Z",
+      "isCurrent": false
+    },
+    {
+      "year": 2025,
+      "comparisonOnly": true,
+      "createdAt": "2026-12-07T15:09:43.255Z",
+      "updatedAt": "2026-12-07T15:09:43.255Z",
       "isCurrent": false
     }
   ],
@@ -10936,6 +10968,78 @@
       "updatedAt": "2026-10-15T14:40:32.262Z"
     },
     {
+      "year": 2025,
+      "code": "101",
+      "name": "ASSEMBLÉIA LEGISLATIVA",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "102",
+      "name": "TRIBUNAL DE CONTAS",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "203",
+      "name": "TRIBUNAL DE JUSTIÇA",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "304",
+      "name": "MINISTÉRIO PÚBLICO",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "305",
+      "name": "DEFENSORIA PÚBLICA DO ESTADO DO ACRE",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "444",
+      "name": "REPRESENTAÇÃO DO GOVERNO EM BRASÍLIA",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "445",
+      "name": "SECRETARIA DE ESTADO DE GOVERNO - SEGOV",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "446",
+      "name": "SECRETARIA DE ESTADO DA CASA CIVIL",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
       "year": 2026,
       "code": "304",
       "name": "MINISTÉRIO PÚBLICO",
@@ -10961,6 +11065,231 @@
       "active": true,
       "createdAt": "2026-05-21T18:22:55.497Z",
       "updatedAt": "2026-10-15T14:40:32.071Z"
+    },
+    {
+      "year": 2025,
+      "code": "447",
+      "name": "CASA MILITAR",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "448",
+      "name": "CONTROLADORIA-GERAL DO ESTADO - CGE",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "450",
+      "name": "GABINETE DA VICE GOVERNADORA",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "451",
+      "name": "POLÍCIA CIVIL DO ESTADO DO ACRE - PCAC",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "452",
+      "name": "COORDENADORIA ESTADUAL DE PROTEÇÃO E DEFESA CIVIL",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "510",
+      "name": "PROCURADORIA GERAL DO ESTADO - PGE",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "608",
+      "name": "POLÍCIA MILITAR DO ESTADO DO ACRE - PMAC",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "609",
+      "name": "CORPO DE BOMBEIROS MILITAR DO ESTADO DO ACRE - CBMAC",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "711",
+      "name": "SECRETARIA DE ESTADO DE COMUNICAÇÃO - SECOM",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "713",
+      "name": "SECRETARIA DE ESTADO DE PLANEJAMENTO - SEPLAN",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "714",
+      "name": "SECRETARIA DE ESTADO DE ADMINISTRAÇÃO - SEAD",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "715",
+      "name": "SECRETARIA DE ESTADO DA FAZENDA - SEFAZ",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "717",
+      "name": "SECRETARIA DE ESTADO DA EDUCAÇÃO, CULTURA E ESPORTES - SEE",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "718",
+      "name": "SECRETARIA EXTRAORDINÁRIA DE ESPOR- TE E LAZER - SEEL",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "719",
+      "name": "SECRETARIA DE ESTADO DA JUSTIÇA E SEGURANÇA PÚBLICA - SEJUSP",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "720",
+      "name": "SECRETARIA DE ESTADO DO MEIO AMBIEN TE SEMA",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "721",
+      "name": "SECRETARIA DE ESTADO DE SAÚDE - SESACRE",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "722",
+      "name": "SECRETARIA EXTRAORDINÁRIA DOS POVOS INDÍGENAS - SEPI",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "744",
+      "name": "SECRETARIA DE ESTADO DE HABITAÇÃO E URBANISMO - SEHURB",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "753",
+      "name": "SECRETARIA DE ESTADO DE AGRICULTURA - SEAGRI",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "754",
+      "name": "SECRETARIA DE ESTADO DE OBRAS PÚBLICAS - SEOP",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "759",
+      "name": "SECRETARIA DE ESTADO DE TURISMO E EMPREENDEDORISMO - SETE",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "760",
+      "name": "SECRETARIA DE ESTADO DE ASSISTÊNCIA SOCIAL E DIREITOS HUMANOS - SEASDH",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "761",
+      "name": "SECRETARIA DE ESTADO DE INDÚSTRIA, CIÊNCIA E TECNOLOGIA - SEICT",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
+    },
+    {
+      "year": 2025,
+      "code": "762",
+      "name": "SECRETARIA DE ESTADO DA MULHER - SEMULHER",
+      "type": "SECRETARIA",
+      "active": true,
+      "createdAt": "2026-12-07T15:09:51.546Z",
+      "updatedAt": "2026-12-07T15:09:51.546Z"
     }
   ],
   "exerciseUnits": [
@@ -11885,6 +12214,16 @@
       "updatedAt": "2026-10-15T14:40:32.853Z"
     },
     {
+      "year": 2025,
+      "organizationCode": "101",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
       "year": 2026,
       "organizationCode": "720",
       "code": "622",
@@ -12155,6 +12494,56 @@
       "updatedAt": "2026-10-15T14:40:32.797Z"
     },
     {
+      "year": 2025,
+      "organizationCode": "102",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "102",
+      "code": "647",
+      "name": "FUNDO DE AMPARO ÀS ATIV.PEDAGÓGICAS DO TRIBUNAL DE CONTAS - FAAP/TCE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "001",
+      "name": "PRESIDÊNCIA DO TJAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "002",
+      "name": "DIRETORIA DE GESTÃO DE PESSOAS",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "003",
+      "name": "DIRETORIA DE GESTÃO ESTRATÉGICA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
       "year": 2026,
       "organizationCode": "715",
       "code": "404",
@@ -12225,6 +12614,16 @@
       "updatedAt": "2026-10-15T14:40:32.807Z"
     },
     {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "004",
+      "name": "DIRETORIA DE INFORMAÇÃO INSTITUCIONAL",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
       "year": 2026,
       "organizationCode": "203",
       "code": "008",
@@ -12255,6 +12654,26 @@
       "updatedAt": "2026-10-15T14:40:32.812Z"
     },
     {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "005",
+      "name": "DIRETORIA DE TECNOLOGIA E INFORMAÇÃO",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "006",
+      "name": "DIRETORIA DE LOGÍSTICA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
       "year": 2026,
       "organizationCode": "744",
       "code": "206",
@@ -12263,6 +12682,1156 @@
       "relocated": true,
       "createdAt": "2026-05-21T18:22:55.737Z",
       "updatedAt": "2026-10-15T14:40:32.751Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "007",
+      "name": "ESCOLA DO PODER JUDICIÁRIO",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "008",
+      "name": "DIRETORIA REGIONAL VALE DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "009",
+      "name": "1º GRAU DE JURISDIÇÃO",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "617",
+      "name": "FUNDO ESPECIAL DO PODER JUDICIÁRIO",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "631",
+      "name": "FUNDO ESPECIAL DE COMPENSAÇÃO - FECOM",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "633",
+      "name": "FUNDO ESTADUAL DE SEGURANÇA DOS MAGISTRADOS",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "code": "641",
+      "name": "FUNDO ESPECIAL REGISTRAL DE REGULAR . FUNDIÁRIA DE INTERESSE SOCIAL",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "304",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "304",
+      "code": "636",
+      "name": "FUNDO ESPECIAL DO MINISTÉRIO PÚBLICO DO ESTADO DO ACRE FUNEMP-AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "305",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "305",
+      "code": "630",
+      "name": "FUNDO ORÇ. ESP. DA ESCOLA SUP. DA D EFENSORIA PÚB DO EST.DO ACRE-ESDPAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "444",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "445",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "446",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "446",
+      "code": "629",
+      "name": "FUNDO DE PRESERVAÇÃO E DESENV. DOS POVOS INDIGENAS DO ACRE - FPDPI/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "447",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "448",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "450",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "451",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "451",
+      "code": "639",
+      "name": "FUNDO ESTADUAL DE SEGURANÇA PÚBLICA FUNDESEG.",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "451",
+      "code": "648",
+      "name": "FUNDO ESPECIAL DA POLÍCIA CIVIL - FUNESPC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "452",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "510",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "510",
+      "code": "621",
+      "name": "FUNDO ORÇAMENTÁRIO ESPECIAL CENTRO DE ESTUDOS JURÍDICOS - CEJUR/PGE/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "608",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "608",
+      "code": "638",
+      "name": "FUNDO ESTADUAL DE SEGURANÇA PÚBLICA FUNDESEG",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "608",
+      "code": "644",
+      "name": "FUNDO ESPECIAL DA POLÍCIA MILITAR FUNESPOM/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "609",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "609",
+      "code": "101",
+      "name": "COORDENADORIA DE PROTEÇÃO E DEFESA CIVIL DO ESTADO DO ACRE - CEPDEC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "609",
+      "code": "632",
+      "name": "FUNDO ESP. DO CORPO DE BOMBEIROS MILITAR DO ESTADO DO ACRE FUNESBOM",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "711",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "711",
+      "code": "308",
+      "name": "FUNDAÇÃO ALDEIA DE COMUNICAÇÃO DO ACRE - FUNDAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "713",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "713",
+      "code": "999",
+      "name": "RESERVA DE CONTINGÊNCIA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "002",
+      "name": "UNIDADE GESTORA DA FOLHA DE PAGAMEN TO DE PESSOAL",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "211",
+      "name": "INSTITUTO DE PREVIDÊNCIA DO ESTADO DO ACRE - ACREPREVIDÊNCIA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "305",
+      "name": "ESCOLA DO SERVIDOR PÚBLICO DO ES TADO DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "607",
+      "name": "FUNDES - FOLHA DE PAGAMENTO DE PESSOAL / SAÚDE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "624",
+      "name": "FUNDO DE DESENV.DE RECURSOS HUMANOS DO ESTADO DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "625",
+      "name": "FUNDO DE PREVIDÊNCIA SOCIAL DO ESTADO DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "code": "649",
+      "name": "FUNDO DE GESTÃO PATRIMONIAL DO ESTADO DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "199",
+      "name": "DEPARTAMENTO DO TESOURO ESTADUAL",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "205",
+      "name": "JUNTA COMERCIAL DO ESTADO DO ACRE JUCEAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "403",
+      "name": "COMPANHIA DE DESENVOLV. INDUST. DO ESTADO DO ACRE - CODISACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "404",
+      "name": "COMPANHIA DE COLONIZAÇÃO DO ACRE - COLONACRE EM LIQUIDAÇÃO ORDINÁRIA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "501",
+      "name": "COMPANHIA DE HABITAÇÃO DO ACRE - COHAB/ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "504",
+      "name": "COMPANHIA INDUSTRIAL DE LATICÍNIOS DO ACRE - CILA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "510",
+      "name": "BANCO DO ESTADO DO ACRE S.A. - BANACRE EM LIQUIDAÇÃO ORDINÁRIA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "512",
+      "name": "COMPANHIA DE DESENVOLV. E SERVIÇOS AMBIENTAIS DO ESTADO DO ACRE - CDSA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "607",
+      "name": "FUNDES- GASTOS CORPORATIVOS",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "code": "627",
+      "name": "FUNDO PERMANENTE DE RECUPERAÇÃO DE ATIVOS - FUNDO CIRA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "code": "212",
+      "name": "INSTITUTO ESTADUAL DE EDUCAÇÃO PROFISSIONAL E TECNOLÓGICA - IEPTEC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "code": "303",
+      "name": "FUNDAÇÃO DE CULTURA E COMUNICAÇÃO ELIAS MANSOUR - FEM",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "code": "306",
+      "name": "FUNDAÇÃO DESENVOL.RECURSOS HUMANOS CULTURA E DO DESPORTO - FDRHCD",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "code": "601",
+      "name": "FUNDO DE MANUTENÇÃO E DESENVOLVI - MENTO DA EDUCAÇÃO BÁSICA - FUNDEB",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "code": "612",
+      "name": "FUNDO DE PESQUISA E PRESERVAÇÃO DO PATRIMÔNIO HISTÓRICO DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "code": "628",
+      "name": "FUNDO ESTADUAL DE FOMENTO À CULTURA - FUNCULTURA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "718",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "204",
+      "name": "DEPARTAMENTO ESTADUAL DE TRÂNSITO - DETRAN",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "209",
+      "name": "INSTITUTO DE ADMINISTRAÇÃO PENITEN- CIÁRIA - IAPEN",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "213",
+      "name": "INSTITUTO SÓCIO EDUCATIVO DO ACRE - ISE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "620",
+      "name": "FUNDO ESTADUAL DE DEFESA DOS DIREIT OS DIFUSOS - FDDD",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "626",
+      "name": "FUNDO PENITENCIÁRIO DO ESTADO DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "637",
+      "name": "FUNDO ESTADUAL DE SEGURANÇA PÚBLICA - FUNDESEG",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "code": "646",
+      "name": "FUNDO ESTADUAL SOBRE DROGAS FUNESD/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "code": "202",
+      "name": "INSTITUTO DE MEIO AMBIENTE DO ACRE IMAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "code": "215",
+      "name": "INSTITUTO DE MUDANÇAS CLIMÁTICAS E REGULAÇÃO DOS SERV. AMBIENTAIS -IMC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "code": "605",
+      "name": "FUNDO ESTADUAL DE COMANDO E CONTRO- LE AMBIENTAL",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "code": "622",
+      "name": "FUNDO ESTADUAL DE MEIO AMBIENTE E FLORESTAS",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "721",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "721",
+      "code": "302",
+      "name": "FUNDAÇÃO HOSPITAL ESTADUAL DO ACRE- FUNDHACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "721",
+      "code": "607",
+      "name": "FUNDO ESTADUAL DE SAÚDE - FUNDES",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "722",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "code": "201",
+      "name": "DEPTO.DE ESTRA.DE RODAGEM,INFRAEST. HIDROV.E AEROPORTUÁRIA - DERACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "code": "206",
+      "name": "INSTITUTO DE TERRAS DO ACRE ITERACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "code": "619",
+      "name": "FUNDO ESTADUAL DE HABITAÇÃO - FEH",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "code": "643",
+      "name": "FUNDO ESTADUAL ESPEC. PARA A RECUP. DA BACIA DO IGARAPÉ SÃO FRANCISCO",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "code": "207",
+      "name": "INSTITUTO DE DEFESA AGROPECUÁRIA FLORESTAL - IDAF",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "code": "401",
+      "name": "COMPANHIA DE ARMAZÉNS E ENTREPOSTOS DO ACRE - CAGEACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "code": "402",
+      "name": "EMPRESA DE ASSISTÊNCIA TÉCNICA E EXTENSÃO RURAL DO ACRE - EMATER/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "code": "610",
+      "name": "FUNDO AGROPECUÁRIO - FUNAGRO",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "code": "203",
+      "name": "SERVIÇO DE ÁGUA E ESGOTO DO ESTADO DO ACRE - SANEACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "code": "210",
+      "name": "AGÊNCIA REGULADORA DOS SERVIÇOS PÚBLICOS DO ESTADO DO ACRE-AGEACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "code": "502",
+      "name": "COMPANHIA DE SANEAMENTO DO ACRE - SANACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "759",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "759",
+      "code": "635",
+      "name": "FUNDO ESP.PARA O DESENV.DA PRODUÇÃO COMERCIALIZAÇÃO ARTESANATO ACREANO",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "216",
+      "name": "INSTITUTO DE PROTEÇÃO E DEFESA DO CONSUMIDOR DO ACRE - PROCON/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "304",
+      "name": "FUNDAÇÃO DO BEM ESTAR SOCIAL DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "307",
+      "name": "FUNDAÇÃO DE APOIO AO DESENVOLVIMEN- TO ECONÔMICO E SOCIAL DO ACRE FADES",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "606",
+      "name": "FUNDO DO DIREITO DA CRIANÇA E DO ADOLESCENTE - FDCA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "608",
+      "name": "FUNDO DE ASSITÊNCIA SOCIAL - FEAS",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "640",
+      "name": "FUNDO ESTADUAL DE DEFESA DO CONSUMIDOR - FEDC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "code": "642",
+      "name": "FUNDO ESTADUAL DE DIREITOS DA PES- SOA IDOSA DO ACRE",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "214",
+      "name": "INSTITUTO DE PESOS E MEDIDAS DO ESTADO DO ACRE - IPEM",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "301",
+      "name": "FUNDAÇÃO DE TECNOLOGIA DO ESTADO DO ACRE - FUNTAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "309",
+      "name": "FUNDAÇÃO DE AMPARO A PESQUISA DO ESTADO DO ACRE - FAPAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "503",
+      "name": "EMPRESA DE PROCESSAMENTO DE DADOS ACREDATA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "506",
+      "name": "AGÊNCIA DE NEGÓCIOS DO ACRE - ANAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "511",
+      "name": "ADMINISTRADORA DA ZONA DE PROCE. DE EXPORTAÇÂO DO ACRE - AZPE/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "611",
+      "name": "FUNDO DE AVAL",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "615",
+      "name": "FUNDO DE DESENVOLVIMENTO SUSTENTÁVEL - FDS",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "618",
+      "name": "FUNDO DE DESENVOLVIMENTO CIENTÍFICO E TECNOLÓGICO - FDCT",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "623",
+      "name": "FUNDO DE APOIO AO COOPERATIVISMO - FAC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "code": "645",
+      "name": "FUNDO DO TRABALHO - FT/AC",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
+    },
+    {
+      "year": 2025,
+      "organizationCode": "762",
+      "code": "001",
+      "name": "UNIDADE GESTORA",
+      "active": true,
+      "relocated": false,
+      "createdAt": "2026-12-07T15:09:51.744Z",
+      "updatedAt": "2026-12-07T15:09:51.744Z"
     }
   ],
   "exerciseUnitExecutors": [
@@ -13174,6 +14743,874 @@
       "organizationCode": "510",
       "unitCode": "650",
       "executorOrgCode": "510",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "101",
+      "unitCode": "001",
+      "executorOrgCode": "101",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "102",
+      "unitCode": "001",
+      "executorOrgCode": "102",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "102",
+      "unitCode": "647",
+      "executorOrgCode": "102",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "001",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "002",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "003",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "004",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "005",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "006",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "007",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "008",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "009",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "617",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "631",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "633",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "203",
+      "unitCode": "641",
+      "executorOrgCode": "203",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "304",
+      "unitCode": "001",
+      "executorOrgCode": "304",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "304",
+      "unitCode": "636",
+      "executorOrgCode": "304",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "305",
+      "unitCode": "001",
+      "executorOrgCode": "305",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "305",
+      "unitCode": "630",
+      "executorOrgCode": "305",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "444",
+      "unitCode": "001",
+      "executorOrgCode": "444",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "445",
+      "unitCode": "001",
+      "executorOrgCode": "445",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "446",
+      "unitCode": "001",
+      "executorOrgCode": "446",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "446",
+      "unitCode": "629",
+      "executorOrgCode": "446",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "447",
+      "unitCode": "001",
+      "executorOrgCode": "447",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "448",
+      "unitCode": "001",
+      "executorOrgCode": "448",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "450",
+      "unitCode": "001",
+      "executorOrgCode": "450",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "451",
+      "unitCode": "001",
+      "executorOrgCode": "451",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "451",
+      "unitCode": "639",
+      "executorOrgCode": "451",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "451",
+      "unitCode": "648",
+      "executorOrgCode": "451",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "452",
+      "unitCode": "001",
+      "executorOrgCode": "452",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "510",
+      "unitCode": "001",
+      "executorOrgCode": "510",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "510",
+      "unitCode": "621",
+      "executorOrgCode": "510",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "608",
+      "unitCode": "001",
+      "executorOrgCode": "608",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "608",
+      "unitCode": "638",
+      "executorOrgCode": "608",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "608",
+      "unitCode": "644",
+      "executorOrgCode": "608",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "609",
+      "unitCode": "001",
+      "executorOrgCode": "609",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "609",
+      "unitCode": "101",
+      "executorOrgCode": "609",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "609",
+      "unitCode": "632",
+      "executorOrgCode": "609",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "711",
+      "unitCode": "001",
+      "executorOrgCode": "711",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "711",
+      "unitCode": "308",
+      "executorOrgCode": "711",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "713",
+      "unitCode": "001",
+      "executorOrgCode": "713",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "713",
+      "unitCode": "999",
+      "executorOrgCode": "713",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "001",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "002",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "211",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "305",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "607",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "624",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "625",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "714",
+      "unitCode": "649",
+      "executorOrgCode": "714",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "001",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "199",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "205",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "403",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "404",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "501",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "504",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "510",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "512",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "607",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "715",
+      "unitCode": "627",
+      "executorOrgCode": "715",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "unitCode": "001",
+      "executorOrgCode": "717",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "unitCode": "212",
+      "executorOrgCode": "717",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "unitCode": "303",
+      "executorOrgCode": "717",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "unitCode": "306",
+      "executorOrgCode": "717",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "unitCode": "601",
+      "executorOrgCode": "717",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "unitCode": "612",
+      "executorOrgCode": "717",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "717",
+      "unitCode": "628",
+      "executorOrgCode": "717",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "718",
+      "unitCode": "001",
+      "executorOrgCode": "718",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "001",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "204",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "209",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "213",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "620",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "626",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "637",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "719",
+      "unitCode": "646",
+      "executorOrgCode": "719",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "unitCode": "001",
+      "executorOrgCode": "720",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "unitCode": "202",
+      "executorOrgCode": "720",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "unitCode": "215",
+      "executorOrgCode": "720",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "unitCode": "605",
+      "executorOrgCode": "720",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "720",
+      "unitCode": "622",
+      "executorOrgCode": "720",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "721",
+      "unitCode": "001",
+      "executorOrgCode": "721",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "721",
+      "unitCode": "302",
+      "executorOrgCode": "721",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "721",
+      "unitCode": "607",
+      "executorOrgCode": "721",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "722",
+      "unitCode": "001",
+      "executorOrgCode": "722",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "unitCode": "001",
+      "executorOrgCode": "744",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "unitCode": "201",
+      "executorOrgCode": "744",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "unitCode": "206",
+      "executorOrgCode": "744",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "unitCode": "619",
+      "executorOrgCode": "744",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "744",
+      "unitCode": "643",
+      "executorOrgCode": "744",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "unitCode": "001",
+      "executorOrgCode": "753",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "unitCode": "207",
+      "executorOrgCode": "753",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "unitCode": "401",
+      "executorOrgCode": "753",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "unitCode": "402",
+      "executorOrgCode": "753",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "753",
+      "unitCode": "610",
+      "executorOrgCode": "753",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "unitCode": "001",
+      "executorOrgCode": "754",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "unitCode": "203",
+      "executorOrgCode": "754",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "unitCode": "210",
+      "executorOrgCode": "754",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "754",
+      "unitCode": "502",
+      "executorOrgCode": "754",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "759",
+      "unitCode": "001",
+      "executorOrgCode": "759",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "759",
+      "unitCode": "635",
+      "executorOrgCode": "759",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "001",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "216",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "304",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "307",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "606",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "608",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "640",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "760",
+      "unitCode": "642",
+      "executorOrgCode": "760",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "001",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "214",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "301",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "309",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "503",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "506",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "511",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "611",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "615",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "618",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "623",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "761",
+      "unitCode": "645",
+      "executorOrgCode": "761",
+      "executorUnitCode": null
+    },
+    {
+      "year": 2025,
+      "organizationCode": "762",
+      "unitCode": "001",
+      "executorOrgCode": "762",
       "executorUnitCode": null
     }
   ]
