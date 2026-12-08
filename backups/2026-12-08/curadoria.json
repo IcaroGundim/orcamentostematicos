@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-08T12:44:22.218Z",
+  "generatedAt": "2026-12-08T17:18:19.361Z",
   "counts": {
     "thematicAssignments": 259,
     "actionValidations": 259,
     "validationCycles": 3,
     "budgetImports": 3,
-    "budgetImportRevisions": 48,
+    "budgetImportRevisions": 49,
     "fiscalYears": 3,
     "exerciseOrganizations": 97,
     "exerciseUnits": 372,
@@ -9953,16 +9953,6 @@
   ],
   "budgetImports": [
     {
-      "id": "import-6f15a801-1325-4869-8e9c-30d085deeb58",
-      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261204.xls",
-      "year": 2026,
-      "referenceMonth": 12,
-      "periodType": "ACUMULADO_ANUAL",
-      "status": "VIGENTE",
-      "actionCount": 1776,
-      "importedAt": "2026-12-04T18:44:35.674Z"
-    },
-    {
       "id": "import-dd6cea55-9ba3-4d7a-8436-ca5b7dc71459",
       "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261207.xls",
       "year": 2025,
@@ -9981,6 +9971,16 @@
       "status": "VIGENTE",
       "actionCount": 1319,
       "importedAt": "2026-12-07T20:13:53.261Z"
+    },
+    {
+      "id": "import-6f15a801-1325-4869-8e9c-30d085deeb58",
+      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261208.xls",
+      "year": 2026,
+      "referenceMonth": 12,
+      "periodType": "ACUMULADO_ANUAL",
+      "status": "VIGENTE",
+      "actionCount": 1776,
+      "importedAt": "2026-12-08T12:45:02.077Z"
     }
   ],
   "budgetImportRevisions": [
@@ -10703,6 +10703,21 @@
       "source": "SICAF",
       "updatedBy": null,
       "createdAt": "2026-12-07T20:13:53.261Z"
+    },
+    {
+      "id": "cmxeoz9z4000007k0gxjgvvaf",
+      "importId": "import-6f15a801-1325-4869-8e9c-30d085deeb58",
+      "legacyImportId": null,
+      "confirmationKey": "sicafpreview-860135e2-fa24-4e3e-a853-0c4f5e5c5a64",
+      "year": 2026,
+      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261208.xls",
+      "referenceMonth": 12,
+      "periodType": "ACUMULADO_ANUAL",
+      "rowCount": 7391,
+      "actionCount": 1776,
+      "source": "SICAF",
+      "updatedBy": null,
+      "createdAt": "2026-12-08T12:45:02.077Z"
     }
   ],
   "fiscalYears": [
