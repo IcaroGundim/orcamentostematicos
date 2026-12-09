@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-09T12:40:19.142Z",
+  "generatedAt": "2026-12-09T17:13:49.277Z",
   "counts": {
     "thematicAssignments": 259,
     "actionValidations": 259,
     "validationCycles": 3,
     "budgetImports": 3,
-    "budgetImportRevisions": 49,
+    "budgetImportRevisions": 50,
     "fiscalYears": 3,
     "exerciseOrganizations": 97,
     "exerciseUnits": 372,
@@ -9974,13 +9974,13 @@
     },
     {
       "id": "import-6f15a801-1325-4869-8e9c-30d085deeb58",
-      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261208.xls",
+      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261209.xls",
       "year": 2026,
       "referenceMonth": 12,
       "periodType": "ACUMULADO_ANUAL",
       "status": "VIGENTE",
-      "actionCount": 1776,
-      "importedAt": "2026-12-08T12:45:02.077Z"
+      "actionCount": 1786,
+      "importedAt": "2026-12-09T12:41:07.905Z"
     }
   ],
   "budgetImportRevisions": [
@@ -10718,6 +10718,21 @@
       "source": "SICAF",
       "updatedBy": null,
       "createdAt": "2026-12-08T12:45:02.077Z"
+    },
+    {
+      "id": "cmxg4a3kg000008i37odjnz6d",
+      "importId": "import-6f15a801-1325-4869-8e9c-30d085deeb58",
+      "legacyImportId": null,
+      "confirmationKey": "sicafpreview-a07c1a7d-1abf-4cda-9f2d-edce8431576d",
+      "year": 2026,
+      "filename": "QDD_Saldo_Retroativo_Execucao-1425-20261209.xls",
+      "referenceMonth": 12,
+      "periodType": "ACUMULADO_ANUAL",
+      "rowCount": 7403,
+      "actionCount": 1786,
+      "source": "SICAF",
+      "updatedBy": null,
+      "createdAt": "2026-12-09T12:41:07.905Z"
     }
   ],
   "fiscalYears": [
