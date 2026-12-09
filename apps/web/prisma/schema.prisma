@@ -465,3 +465,46 @@ model ExerciseUnitExecutor {
   @@id([year, organizationCode, unitCode])
   @@index([year, executorOrgCode, executorUnitCode])
 }
+
+enum ProcurementType {
+  LICITACAO
+  ADESAO
+  DISPENSA
+  INEXIGIBILIDADE
+  CREDENCIAMENTO
+  CONTRATO
+  FISCAL_CONTRATO
+  EQUIVALENTE_CONTRATO
+}
+
+/// Registros de licitações, adesões, dispensas, inexigibilidades, credenciamentos,
+/// contratos, designações de fiscalização (sem nome de pessoa física — R9) e
+/// equivalentes de contrato coletados do Portal das Licitações do TCE-AC
+/// (`externo.tceac.tc.br`) pelo job `scripts/collect-procurements.mjs`.
+/// Recoletar um exercício + tipo substitui todas as linhas daquele recorte.
+model ProcurementRecord {
+  id               String          @id @default(cuid())
+  year             Int
+  type             ProcurementType
+  externalId       String?
+  number           String
+  processNumber    String?
+  entityName       String
+  organizationCode String?
+  unitCode         String?
+  modality         String?
+  object           String?
+  supplier         String?
+  phase            String?
+  status           String?
+  estimatedValue   Float           @default(0)
+  adjudicatedValue Float           @default(0)
+  startDate        String?
+  endDate          String?
+  detailUrl        String?
+  collectedAt      DateTime        @default(now())
+
+  @@index([year, type])
+  @@index([year, organizationCode])
+  @@index([year, organizationCode, unitCode])
+}

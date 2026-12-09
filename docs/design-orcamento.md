@@ -955,6 +955,68 @@ fontes dela.
 - `aggregateBySource` usa a mesma `normalizeSourceCode` do filtro, para o bucket
   bater com a opção (antes agrupava pelo texto cru).
 
+### 6.10 Licitações e contratos (`src/lib/procurement.ts`)
+
+Fonte: Portal das Licitações do TCE-AC, coletado por `scripts/collect-procurements.mjs`
+em `ProcurementRecord`. Tudo que a aba calcula é função pura em `procurement.ts`, com
+testes em `procurement.test.ts`; o componente só filtra e desenha (10.7). A vigência
+é medida contra **hoje em Rio Branco** (`todayInRioBranco`), fixado na montagem da aba.
+
+- **Situação** (`procurementSituation`): licitação pelo `status` do TCE-AC —
+  HOMOLOGADA; FRACASSADA/DESERTA; REVOGADA/ANULADA; `phase` CONCLUIDO sem status
+  conta como homologada; o resto (aberta, andamento, retificação, impugnação,
+  reabertura) é "em andamento". Fiscais pela situação do contrato (`phase`).
+  Contrato, adesão e credenciamento pela data de fim da vigência. Dispensa,
+  inexigibilidade e equivalente não têm situação.
+- **Taxa de êxito**: homologadas ÷ (homologadas + fracassadas/desertas +
+  revogadas/anuladas). As em andamento ficam fora da base.
+- **Economia**: estimado − adjudicado das homologadas, em R$ e em % do estimado.
+  Fica fora a homologada sem adjudicado ou com adjudicado acima de
+  `ADJUDICATION_OUTLIER_FACTOR` (3) × o estimado: o portal traz erros de digitação
+  (em 2026, R$ 18,9 bi adjudicados sobre R$ 19 mi estimados). A quantidade excluída
+  aparece na dica da célula.
+- **Contratos vigentes**: fim da vigência ≥ hoje; **vencem em 90 dias**
+  (`CONTRACT_EXPIRY_WINDOW_DAYS`): fim entre hoje e hoje + 90.
+- **Contratação direta**: (dispensas + inexigibilidades) ÷ (licitações + adesões +
+  dispensas + inexigibilidades). **A adesão (carona) não conta como direta**:
+  decisão do dono do produto em 2026-12-09, porque a ata de registro de preços vem
+  de uma licitação, muitas vezes feita para vários órgãos. Até essa data a adesão
+  somava no numerador ("Sem licitação própria"). Em 2026, depois de juntar as
+  linhas repetidas (abaixo), a contratação direta fica em 7,5% e as adesões em 9,8%.
+  A adesão tem indicador próprio (`procurementAdesaoShare`), em % da mesma base.
+- **Fornecedores**: distintos, agrupados sem acento e sem diferença de maiúsculas,
+  em contrato, dispensa, inexigibilidade, adesão e equivalente. A concentração é a
+  parcela do valor nos cinco maiores.
+- **Contratos ÷ dotação**: contratado no exercício ÷ dotação atualizada do QDD do
+  órgão (ou da unidade). É **indicativo**, porque um contrato pode cobrir mais de um
+  exercício. A interface diz isso na dica.
+- **Mês de início**: abertura (licitação), autorização (dispensa), cadastro
+  (inexigibilidade), data da adesão ou início da vigência (contrato). O que começa
+  fora do exercício ou sem data vai para um balde à parte, citado na frase do bloco,
+  para o total fechar.
+- Somar tipos diferentes conta o mesmo gasto duas vezes, porque o contrato nasce
+  da licitação. Por isso **não existe "valor total"** que misture os tipos: cada
+  indicador fica num tipo.
+- **Linhas repetidas do portal** (`mergeDuplicateProcurementRows`, chamada na
+  rota antes de qualquer soma): o TCE-AC lista o mesmo processo numa linha por
+  fornecedor e, às vezes, repete a linha inteira, sempre com o valor do processo
+  todo. Em 2026, 1.219 linhas de inexigibilidade eram 321 processos, e a soma
+  inflava de R$ 153,6 mi para R$ 2,63 bi (uma inexigibilidade veio 54 vezes).
+  Adesão e dispensa têm o mesmo padrão em escala menor. A chave é tipo +
+  `externalId`. Fica a primeira linha, com `suppliers` reunindo os fornecedores.
+  Nos **fiscais**, cada linha é uma designação (titular, suplente), então só as
+  linhas idênticas se juntam. No ranking de fornecedores, o valor de um processo
+  com vários fornecedores é **rateado igualmente** entre eles, para o total fechar
+  com a soma dos processos. Achado na verificação de 2026-12-09.
+- **Valores errados na origem** (não corrigidos, só registrados): adesões de 2024
+  com R$ 1,63 bi cada (SEASDH, o valor da ata nacional de veículos, não o da
+  adesão) e um contrato de 2025 de R$ 731 mi para uma piscina do CBMAC, que
+  coloca o CBMAC no topo do ranking de 2025. Corrigir só no portal do TCE-AC.
+- **Cache por registro**: situação, datas ISO e texto de busca são calculados uma
+  vez por registro (`WeakMap` em `procurement.ts`) e reaproveitados entre filtros e
+  agregações. A busca entra com `useDeferredValue`, então o campo responde na hora e
+  o recorte vem logo depois.
+
 ## 7. Componentes do módulo
 
 ### 7.1 `ExecutionChartCard` (`execution-breakdown-panel.tsx:110-206`)
@@ -1289,6 +1351,59 @@ estado vazio com o texto da falha), `pagePadding` e `defaultYear`.
   - Recebe `branchAppropriations` da página: um `useMemo` antes do guard de
     sessão (R11).
 
+### 7.9 `ProcurementPanel` (`procurement-panel.tsx`)
+
+`memo`, `forceMount`. Recebe `data` (`ProcurementDto` da rota `/api/procurements`;
+`undefined` carregando → `Skeleton`; zero registros → estado vazio com o comando de
+coleta), `error`, `actions` e `organizations` (orçamento e nomes do QDD),
+`pagePadding` e `onOpenBudgetOrganization` (abre a visão `Órgão`). Reestruturada
+em 2026-12-09, a pedido do dono do produto, para mostrar os dados por órgão, com
+indicadores e filtros:
+
+- **Filtros** (`ProcurementFilters`, `filterProcurementRecords`): busca, órgão,
+  unidade (em cascata, e trocar o órgão limpa a unidade), modalidade/natureza,
+  situação, período (ano, trimestre ou mês de início), faixa de valor (registro sem
+  valor não entra em faixa nenhuma) e tipo, com botões de contagem. Cada seletor
+  conta com os **demais** filtros aplicados (`omit`). Valem para a aba inteira.
+  "Limpar" fica vermelho quando há filtro ativo. O estado é local da aba e não
+  conversa com os filtros do QDD.
+- **Perfil do órgão**: aparece quando há um órgão escolhido, com sigla, nome,
+  dotação atualizada, empenhado, contratos ÷ dotação, "Ver execução orçamentária" e
+  "Todos os órgãos".
+- **Régua** (`.orcamento-kpis`): Licitado (estimado) · Taxa de êxito · Economia nas
+  homologadas · Contratos firmados (vigentes e quantos vencem em 90 dias) ·
+  Contratação direta (com a parcela das adesões no detalhe) · Fornecedores (concentração nos 5 maiores). As fórmulas estão
+  na seção 6.10, e cada célula tem a sua na dica (`title`).
+  - Com órgão escolhido, cada célula ganha uma linha verde de comparação com o
+    estado: a parcela do estado em valores e contagens, e a taxa do estado nos
+    percentuais. O estado é a soma de todos os órgãos com os demais filtros.
+  - Com filtro de tipo, as células que não se aplicam a ele ficam esmaecidas,
+    com a explicação na dica. Isso evita ler "Licitado R$ 0,00" como dado.
+- **Contratações por órgão**: ranking dos 12 maiores, mais "Demais". A medida pode
+  ser contratado, licitado, adesão, contratação direta ou nº de processos. Ignora o
+  filtro de órgão/unidade, para manter a comparação, e destaca o órgão escolhido,
+  esmaecendo os outros. Clicar num órgão filtra a aba, e clicar de novo volta a
+  todos.
+- **Situação das licitações e modalidades**: uma barra 100% com as situações e as
+  oito modalidades mais frequentes. As duas listas são clicáveis e viram filtro.
+- **Processos por mês de início**: colunas empilhadas em quatro grupos: licitações
+  (`CHART_CATEGORICAL` 0), adesões (3), contratação direta (1) e contratos (2). A medida pode ser
+  **valor ou quantidade**. Por valor, poucas inexigibilidades grandes achatam os
+  outros meses.
+- **Principais fornecedores**: os 10 maiores. Clicar num fornecedor põe o nome na
+  busca.
+- **Contratos que vencem nos próximos 90 dias**: os 10 mais próximos, com a opção
+  de mostrar todos. Os que vencem em até 30 dias ficam em vermelho.
+- **Comparativo por órgão**: tabela própria, porque é uma matriz de indicadores de
+  contratação e não `ExecutionRow`, então `ExecutionTablePanel` não serve (10.13).
+  Adesão e contratação direta têm colunas separadas. Todas as colunas ordenam, e o órgão expande as suas unidades. Também ignora o
+  filtro de órgão/unidade e destaca a linha escolhida. Uma linha **Total do estado**
+  fecha a tabela com a mesma régua (checklist, item 6): os processos somam todos os
+  registros menos as designações de fiscal.
+- **Processos detalhados**: ordenação (maior valor, mais recente, órgão), situação
+  de cada registro, 25 por página e exportação CSV do recorte (com a coluna
+  Situação). As entidades sem vínculo com o QDD ficam listadas no rodapé.
+
 ## 8. Coleta da folha — job
 
 `.github/workflows/folha.yml`:
@@ -1567,6 +1682,7 @@ destes, nunca lógica nova de adivinhação:
 | Siglas de órgão | `ACRONYM_OVERRIDES` (`organization-acronym.ts:10-23`) | órgão sem sigla extraível do nome |
 | Categorias de receita por natureza (tributos, transferências) | `REVENUE_NATURE_PREFIXES` e `revenueNatureEra` (`src/lib/revenue.ts`) | natureza nova relevante que hoje cai em "Outras…", ou nova reorganização da STN (nova estrutura = nova era, com o ano de corte); o primeiro prefixo que casa vence, então o específico vai antes do genérico. Depois de mudar, recolete os anos afetados (`--ano=`) |
 | Renomeações de família de carreira | ramo `else` de `careerFamilyLabel` (`payroll-panel.tsx`) | denominação nova do portal que precisa de nome legível no ranking |
+| Vínculo de entidades do TCE-AC (licitações) ao QDD | `ACRONYM_TO_PREFERRED_SCOPE` e `NAME_FRAGMENT_TO_ACRONYM` (`src/lib/procurement.ts`) | entidade nova no TCE-AC que apareça em "Sem vínculo no QDD" |
 
 ## 13. Limitações conhecidas (contexto, não tarefas)
 
@@ -1630,6 +1746,10 @@ atualizar este documento.
 | `src/lib/revenue.ts` | classificação da receita por tributo, agregação mensal e resumo (puro; usado pela rota e pelo job) |
 | `scripts/collect-revenue.mjs` | job semanal: portal → `RevenueMonth` |
 | `src/components/domain/revenue-panel.tsx` | aba Receitas |
+| `src/lib/procurement.ts` | parser do TCE-AC, vínculo com órgãos/unidades do QDD e agregações puras |
+| `scripts/collect-procurements.mjs` | coleta dos 8 tipos do TCE-AC → `ProcurementRecord` |
+| `src/app/api/procurements/route.ts` | leitura das licitações/contratos do exercício (`SEPLAN_ADMIN`) |
+| `src/components/domain/procurement-panel.tsx` | aba Licitações (filtros, régua, visão por órgão, gráficos e listagem; seção 7.9) |
 | `src/components/domain/overview-scheduled-actions-panel.tsx` | aba Ações (variant execution) |
 | `src/lib/payroll-scope.ts` | escopo QDD × portal, vínculos |
 | `src/lib/payroll-portal.ts` | coleta server-only |
