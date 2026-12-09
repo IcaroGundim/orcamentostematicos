@@ -1,0 +1,503 @@
+import type {
+  AiProviderId,
+  AssistantToolDefinition,
+  AssistantUsage,
+  HarnessMessage,
+  HarnessToolCall,
+  ProviderTurnResult,
+} from './types';
+
+export class AiProviderError extends Error {
+  readonly status: number;
+  readonly provider: AiProviderId;
+
+  constructor(provider: AiProviderId, status: number, message: string) {
+    super(message);
+    this.name = 'AiProviderError';
+    this.provider = provider;
+    this.status = status;
+  }
+}
+
+export interface ProviderCallInput {
+  provider: AiProviderId;
+  model: string;
+  apiKey: string;
+  systemPrompt: string;
+  messages: HarnessMessage[];
+  tools: AssistantToolDefinition[];
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 45_000;
+
+function extractErrorMessage(bodyText: string): string {
+  try {
+    const parsed = JSON.parse(bodyText) as {
+      error?: { message?: string } | string;
+      message?: string;
+    };
+    if (typeof parsed.error === 'string') return parsed.error;
+    if (parsed.error && typeof parsed.error.message === 'string') return parsed.error.message;
+    if (typeof parsed.message === 'string') return parsed.message;
+  } catch {
+    // ignore JSON parse errors
+  }
+  return bodyText.slice(0, 240);
+}
+
+function mapProviderHttpError(provider: AiProviderId, status: number, bodyText: string): AiProviderError {
+  const detail = extractErrorMessage(bodyText);
+  if (status === 401 || status === 403) {
+    return new AiProviderError(
+      provider,
+      401,
+      `Chave de API inválida ou sem permissão no provedor (${provider}). Verifique sua chave nas configurações.`,
+    );
+  }
+  if (status === 429) {
+    return new AiProviderError(
+      provider,
+      429,
+      `Limite de requisições ou cota excedida no provedor (${provider}). Aguarde ou verifique seu plano.`,
+    );
+  }
+  if (status === 404) {
+    return new AiProviderError(
+      provider,
+      400,
+      `Modelo não encontrado ou indisponível para esta chave (${provider}): ${detail}`,
+    );
+  }
+  return new AiProviderError(
+    provider,
+    502,
+    `Erro na API do provedor (${provider}, HTTP ${status}): ${detail || 'resposta inesperada.'}`,
+  );
+}
+
+async function fetchWithTimeout(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  provider: AiProviderId,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new AiProviderError(
+        provider,
+        504,
+        `Tempo limite excedido ao aguardar resposta do provedor (${provider}). Tente novamente.`,
+      );
+    }
+    throw new AiProviderError(
+      provider,
+      502,
+      `Falha de conexão com o provedor (${provider}): ${error instanceof Error ? error.message : 'erro de rede.'}`,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function safeParseJsonObject(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+// ── OpenAI & OpenRouter (Chat Completions compatível) ───────────────────────
+
+async function callOpenAiCompatible(
+  input: ProviderCallInput,
+  options: { url: string; extraHeaders?: Record<string, string> },
+): Promise<ProviderTurnResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const messages: Array<Record<string, unknown>> = [
+    { role: 'system', content: input.systemPrompt },
+  ];
+
+  for (const msg of input.messages) {
+    if (msg.role === 'user') {
+      messages.push({ role: 'user', content: msg.content });
+    } else if (msg.role === 'assistant') {
+      const entry: Record<string, unknown> = {
+        role: 'assistant',
+        content: msg.content || null,
+      };
+      if (msg.toolCalls && msg.toolCalls.length > 0) {
+        entry.tool_calls = msg.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: {
+            name: tc.name,
+            arguments: JSON.stringify(tc.args),
+          },
+        }));
+      }
+      messages.push(entry);
+    } else if (msg.role === 'tool') {
+      messages.push({
+        role: 'tool',
+        tool_call_id: msg.toolCallId,
+        content: msg.content,
+      });
+    }
+  }
+
+  const body: Record<string, unknown> = {
+    model: input.model,
+    messages,
+    temperature: 0.2,
+  };
+
+  if (input.tools.length > 0) {
+    body.tools = input.tools.map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      },
+    }));
+    body.tool_choice = 'auto';
+  }
+
+  const response = await fetchWithTimeout(
+    fetchImpl,
+    options.url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${input.apiKey}`,
+        ...(options.extraHeaders ?? {}),
+      },
+      body: JSON.stringify(body),
+    },
+    input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    input.provider,
+  );
+
+  if (!response.ok) {
+    throw mapProviderHttpError(input.provider, response.status, await response.text());
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{
+      message?: {
+        content?: string | null;
+        tool_calls?: Array<{
+          id?: string;
+          function?: { name?: string; arguments?: string };
+        }>;
+      };
+    }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+
+  const choice = data.choices?.[0]?.message;
+  const toolCalls: HarnessToolCall[] = (choice?.tool_calls ?? [])
+    .filter((tc) => tc.function?.name)
+    .map((tc, index) => ({
+      id: tc.id || `${input.provider}-tc-${index + 1}`,
+      name: tc.function!.name!,
+      args: safeParseJsonObject(tc.function?.arguments),
+    }));
+
+  const usage: AssistantUsage | undefined = data.usage
+    ? {
+        inputTokens: data.usage.prompt_tokens ?? 0,
+        outputTokens: data.usage.completion_tokens ?? 0,
+      }
+    : undefined;
+
+  return {
+    text: choice?.content?.trim() ?? '',
+    toolCalls,
+    usage,
+  };
+}
+
+// ── Google Gemini generateContent ───────────────────────────────────────────
+
+async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
+
+  for (const msg of input.messages) {
+    if (msg.role === 'user') {
+      contents.push({ role: 'user', parts: [{ text: msg.content }] });
+    } else if (msg.role === 'assistant') {
+      const parts: Array<Record<string, unknown>> = [];
+      if (msg.content) parts.push({ text: msg.content });
+      for (const tc of msg.toolCalls ?? []) {
+        parts.push({
+          functionCall: {
+            name: tc.name,
+            args: tc.args,
+          },
+        });
+      }
+      if (parts.length > 0) {
+        contents.push({ role: 'model', parts });
+      }
+    } else if (msg.role === 'tool') {
+      const part = {
+        functionResponse: {
+          name: msg.name,
+          response: { result: safeParseJsonObject(msg.content) },
+        },
+      };
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === 'user' && prev.parts.every((p) => 'functionResponse' in p)) {
+        prev.parts.push(part);
+      } else {
+        contents.push({ role: 'user', parts: [part] });
+      }
+    }
+  }
+
+  const body: Record<string, unknown> = {
+    systemInstruction: {
+      parts: [{ text: input.systemPrompt }],
+    },
+    contents,
+    generationConfig: {
+      temperature: 0.2,
+    },
+  };
+
+  if (input.tools.length > 0) {
+    body.tools = [
+      {
+        functionDeclarations: input.tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        })),
+      },
+    ];
+  }
+
+  const encodedModel = encodeURIComponent(input.model);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
+
+  const response = await fetchWithTimeout(
+    fetchImpl,
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': input.apiKey,
+      },
+      body: JSON.stringify(body),
+    },
+    input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    'gemini',
+  );
+
+  if (!response.ok) {
+    throw mapProviderHttpError('gemini', response.status, await response.text());
+  }
+
+  const data = (await response.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          text?: string;
+          functionCall?: { name?: string; args?: Record<string, unknown> };
+        }>;
+      };
+    }>;
+    usageMetadata?: {
+      promptTokenCount?: number;
+      candidatesTokenCount?: number;
+    };
+  };
+
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const textParts: string[] = [];
+  const toolCalls: HarnessToolCall[] = [];
+
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    if (typeof part.text === 'string' && part.text.trim()) {
+      textParts.push(part.text.trim());
+    }
+    if (part.functionCall?.name) {
+      toolCalls.push({
+        id: `gemini-tc-${Date.now()}-${i + 1}`,
+        name: part.functionCall.name,
+        args: safeParseJsonObject(part.functionCall.args),
+      });
+    }
+  }
+
+  const usage: AssistantUsage | undefined = data.usageMetadata
+    ? {
+        inputTokens: data.usageMetadata.promptTokenCount ?? 0,
+        outputTokens: data.usageMetadata.candidatesTokenCount ?? 0,
+      }
+    : undefined;
+
+  return {
+    text: textParts.join('\n\n'),
+    toolCalls,
+    usage,
+  };
+}
+
+// ── Anthropic Messages API ──────────────────────────────────────────────────
+
+async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const messages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [];
+
+  for (const msg of input.messages) {
+    if (msg.role === 'user') {
+      messages.push({ role: 'user', content: msg.content });
+    } else if (msg.role === 'assistant') {
+      const blocks: Array<Record<string, unknown>> = [];
+      if (msg.content) {
+        blocks.push({ type: 'text', text: msg.content });
+      }
+      for (const tc of msg.toolCalls ?? []) {
+        blocks.push({
+          type: 'tool_use',
+          id: tc.id,
+          name: tc.name,
+          input: tc.args,
+        });
+      }
+      if (blocks.length > 0) {
+        messages.push({ role: 'assistant', content: blocks });
+      }
+    } else if (msg.role === 'tool') {
+      const block = {
+        type: 'tool_result',
+        tool_use_id: msg.toolCallId,
+        content: msg.content,
+      };
+      const prev = messages[messages.length - 1];
+      if (prev && prev.role === 'user' && Array.isArray(prev.content)) {
+        (prev.content as Array<Record<string, unknown>>).push(block);
+      } else {
+        messages.push({ role: 'user', content: [block] });
+      }
+    }
+  }
+
+  const body: Record<string, unknown> = {
+    model: input.model,
+    max_tokens: 2048,
+    temperature: 0.2,
+    system: input.systemPrompt,
+    messages,
+  };
+
+  if (input.tools.length > 0) {
+    body.tools = input.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.parameters,
+    }));
+  }
+
+  const response = await fetchWithTimeout(
+    fetchImpl,
+    'https://api.anthropic.com/v1/messages',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': input.apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify(body),
+    },
+    input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    'anthropic',
+  );
+
+  if (!response.ok) {
+    throw mapProviderHttpError('anthropic', response.status, await response.text());
+  }
+
+  const data = (await response.json()) as {
+    content?: Array<{
+      type?: string;
+      text?: string;
+      id?: string;
+      name?: string;
+      input?: Record<string, unknown>;
+    }>;
+    usage?: { input_tokens?: number; output_tokens?: number };
+  };
+
+  const textParts: string[] = [];
+  const toolCalls: HarnessToolCall[] = [];
+
+  for (const block of data.content ?? []) {
+    if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+      textParts.push(block.text.trim());
+    } else if (block.type === 'tool_use' && block.name) {
+      toolCalls.push({
+        id: block.id || `anthropic-tc-${toolCalls.length + 1}`,
+        name: block.name,
+        args: safeParseJsonObject(block.input),
+      });
+    }
+  }
+
+  const usage: AssistantUsage | undefined = data.usage
+    ? {
+        inputTokens: data.usage.input_tokens ?? 0,
+        outputTokens: data.usage.output_tokens ?? 0,
+      }
+    : undefined;
+
+  return {
+    text: textParts.join('\n\n'),
+    toolCalls,
+    usage,
+  };
+}
+
+export async function callAiProvider(input: ProviderCallInput): Promise<ProviderTurnResult> {
+  switch (input.provider) {
+    case 'openai':
+      return callOpenAiCompatible(input, {
+        url: 'https://api.openai.com/v1/chat/completions',
+      });
+    case 'openrouter':
+      return callOpenAiCompatible(input, {
+        url: 'https://openrouter.ai/api/v1/chat/completions',
+        extraHeaders: {
+          'X-Title': 'Orcamentos Tematicos do Acre',
+        },
+      });
+    case 'gemini':
+      return callGemini(input);
+    case 'anthropic':
+      return callAnthropic(input);
+  }
+}

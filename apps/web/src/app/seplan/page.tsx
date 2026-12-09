@@ -25,6 +25,7 @@ import {
   RotateCcwIcon,
   SearchIcon,
   SendIcon,
+  SettingsIcon,
   Trash2Icon,
   TriangleAlertIcon,
   UploadIcon,
@@ -96,6 +97,8 @@ import { api, classificationLabels, clearStoredSession, formatMoney, getStoredSe
 import { exerciseQuery, useExercise } from '@/lib/use-exercise';
 import { assessQddFreshness } from '@/lib/qdd-freshness';
 import { ExerciseSelect } from '@/components/domain/exercise-select';
+import { BudgetAssistantWidget } from '@/components/domain/budget-assistant-widget';
+import { BudgetAssistantSettingsDialog } from '@/components/domain/budget-assistant-settings-dialog';
 import {
   buildVerifiedDeliveryExecutedMap,
   isWeightingFactorLocked,
@@ -482,6 +485,7 @@ function SeplanPageContent() {
   const [deletingImportId, setDeletingImportId] = useState('');
   const [isRemovingAssignment, setIsRemovingAssignment] = useState(false);
   const [removePopoverOpen, setRemovePopoverOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [assignmentIdsPendingRemoval, setAssignmentIdsPendingRemoval] = useState<string[]>([]);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [selectedPeriodType, setSelectedPeriodType] = useState<QddPeriodType>('ACUMULADO_ANUAL');
@@ -1692,6 +1696,12 @@ function SeplanPageContent() {
               <SidebarMenuButton tooltip="Atualizar" onClick={() => void load()}>
                 <RefreshCwIcon />
                 <span>Atualizar dados</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton tooltip="Configurações" onClick={() => setSettingsOpen(true)}>
+                <SettingsIcon />
+                <span>Configurações</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
@@ -3111,6 +3121,8 @@ function SeplanPageContent() {
           ) : null}
         </div>
       </SidebarInset>
+      <BudgetAssistantWidget year={loadedYear ?? year} />
+      <BudgetAssistantSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </SidebarProvider>
   );
 }

@@ -7,11 +7,13 @@ import {
   LogOutIcon,
   RefreshCwIcon,
   SearchIcon,
+  SettingsIcon,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PayrollPanel, type PayrollDto } from '@/components/domain/payroll-panel';
+import { ProcurementPanel } from '@/components/domain/procurement-panel';
 import { RevenuePanel } from '@/components/domain/revenue-panel';
 import { BudgetCreditsPanel } from '@/components/domain/budget-credits-panel';
 import type {
@@ -36,6 +38,8 @@ import {
   readableLabel,
 } from '@/components/domain/execution-visuals';
 import { ExerciseSelect } from '@/components/domain/exercise-select';
+import { BudgetAssistantWidget } from '@/components/domain/budget-assistant-widget';
+import { BudgetAssistantSettingsDialog } from '@/components/domain/budget-assistant-settings-dialog';
 import { OverviewScheduledActionsPanel } from '@/components/domain/overview-scheduled-actions-panel';
 import { SearchableCombobox } from '@/components/domain/searchable-combobox';
 import { Button } from '@/components/ui/button';
@@ -89,6 +93,7 @@ import { organizationAcronym } from '@/lib/organization-acronym';
 import { readableName } from '@/lib/readable-name';
 import { exerciseQuery, resolveLoadedYearMismatch, useExercise } from '@/lib/use-exercise';
 import { payrollHeadcountForQddScope } from '@/lib/payroll-scope';
+import type { ProcurementDto } from '@/lib/procurement';
 import type { RevenueDto } from '@/lib/revenue';
 import { cn } from '@/lib/utils';
 import type { BudgetAction, Metadata, Organization } from '@/types/domain';
@@ -107,7 +112,7 @@ type ViewId = 'geral' | 'amendments';
  * mesma data e voltou em 2026-10-14 (contrato, seção 9, item 26). `Receitas` entrou em
  * 2026-10-15, por último: depois do ciclo da despesa (seção 9, item 15).
  */
-type ContentView = 'actions' | 'overview' | 'credits' | 'fiscal' | 'payroll' | 'revenue';
+type ContentView = 'actions' | 'overview' | 'credits' | 'fiscal' | 'payroll' | 'revenue' | 'procurement';
 
 const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'geral', label: 'Geral' },
@@ -121,6 +126,7 @@ const CONTENT_VIEWS: { id: ContentView; label: string }[] = [
   { id: 'fiscal', label: 'Órgão' },
   { id: 'payroll', label: 'Folha de pagamento' },
   { id: 'revenue', label: 'Receitas' },
+  { id: 'procurement', label: 'Licitações' },
 ];
 
 /**
@@ -402,12 +408,15 @@ function OrcamentoPageContent() {
   const [metadata, setMetadata] = useState<Metadata | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [view, setView] = useState<ViewId>('geral');
   const [contentView, setContentView] = useState<ContentView>('actions');
   const [payroll, setPayroll] = useState<PayrollDto | null>(null);
   /** Um resumo por ano coletado (série desde 2016); `undefined` = carregando. */
   const [revenue, setRevenue] = useState<RevenueDto[] | undefined>(undefined);
   const [revenueError, setRevenueError] = useState<string | null>(null);
+  const [procurements, setProcurements] = useState<ProcurementDto | undefined>(undefined);
+  const [procurementsError, setProcurementsError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json'>('xlsx');
   const [creditFocus, setCreditFocus] = useState<CreditFocus>('increases');
@@ -479,6 +488,20 @@ function OrcamentoPageContent() {
         .catch((error: unknown) => {
           if (requestSeq === loadSeqRef.current) {
             setRevenueError(error instanceof Error ? error.message : 'falha ao consultar a API.');
+          }
+        });
+
+      // Licitações e contratos: Portal das Licitações do TCE-AC, coletado por job
+      // e vinculado aos órgãos/unidades do exercício corrente. Opcional (R2).
+      setProcurements(undefined);
+      setProcurementsError(null);
+      api<ProcurementDto>(`/procurements${q}`)
+        .then((response) => {
+          if (requestSeq === loadSeqRef.current) setProcurements(response);
+        })
+        .catch((error: unknown) => {
+          if (requestSeq === loadSeqRef.current) {
+            setProcurementsError(error instanceof Error ? error.message : 'falha ao consultar a API.');
           }
         });
     } finally {
@@ -975,9 +998,25 @@ function OrcamentoPageContent() {
     [actions, loadedYear],
   );
 
+  const openBudgetOrganization = useCallback(
+    (nextOrgCode: string, nextUnitCode?: string | null) => {
+      setOrganizationCode(nextOrgCode);
+      setUnitFilter(
+        nextUnitCode && nextUnitCode !== '001' ? `${nextOrgCode}|${nextUnitCode}` : allValue,
+      );
+      setSourceFilter(allValue);
+      setContentView('fiscal');
+    },
+    [],
+  );
+
   if (!session) return null;
 
-  const isExecutiveView = contentView === 'fiscal' || contentView === 'payroll' || contentView === 'revenue';
+  const isExecutiveView =
+    contentView === 'fiscal' ||
+    contentView === 'payroll' ||
+    contentView === 'revenue' ||
+    contentView === 'procurement';
   const isAmendmentsDimension = view === 'amendments';
   // Régua segue o recorte: em Emendas parlamentares, os totais das ações de emenda.
   const dimensionTotals = isAmendmentsDimension ? amendmentTotals : totals;
@@ -1190,6 +1229,16 @@ function OrcamentoPageContent() {
             >
               <RefreshCwIcon data-icon="inline-start" className={cn(isLoading && 'animate-spin')} />
               <span className="hidden lg:inline">Atualizar</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="rounded-none text-marca-contraste shadow-none hover:bg-marca-hover hover:text-marca-contraste"
+              onClick={() => setSettingsOpen(true)}
+              title="Configurações"
+              aria-label="Configurações"
+            >
+              <SettingsIcon />
             </Button>
             <Button
               variant="ghost"
@@ -1447,9 +1496,26 @@ function OrcamentoPageContent() {
                 branchAppropriations={branchAppropriations}
               />
             </TabsContent>
+
+            {/*
+              Licitações e contratos: Portal das Licitações do TCE-AC, coletado por job
+              (`scripts/collect-procurements.mjs`) e vinculado aos órgãos/unidades do QDD.
+            */}
+            <TabsContent value="procurement" forceMount>
+              <ProcurementPanel
+                data={procurements}
+                error={procurementsError}
+                actions={actions}
+                organizations={organizations}
+                pagePadding={pagePadding}
+                onOpenBudgetOrganization={openBudgetOrganization}
+              />
+            </TabsContent>
           </Tabs>
         )}
       </main>
+      <BudgetAssistantWidget year={isLoading ? (year ?? loadedYear) : (loadedYear ?? year)} />
+      <BudgetAssistantSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </div>
   );
 }
