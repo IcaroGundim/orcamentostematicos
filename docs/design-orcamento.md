@@ -358,9 +358,12 @@ nos valores durante o carregamento. Cores dos anéis: `STAGE_COLORS`.
   `HorizontalBarList` das ações, `DumbbellChart` da evolução por órgão e
   `HorizontalBarList` das fontes de recurso) e três tabelas via
   `ExecutionTablePanel` (por grupo de despesa, por órgão e por ação). Na linha de
-  filtros, o botão **Gerar relatório PDF** carrega dinamicamente
-  `src/lib/credits-pdf-export.ts` (`jspdf` + `jspdf-autotable`) e baixa um
-  relatório A4 paisagem do recorte, filtros e ordenação ativos.
+  filtros, o popover **Gerar relatório** oferece exportação em **PDF**
+  (`src/lib/credits-pdf-export.ts`, A4 paisagem via `jspdf` + `jspdf-autotable`),
+  **JSON estruturado** e **Markdown** (`src/lib/credits-structured-export.ts`,
+  com metadados, glossário metodológico e tabelas completas para tratamento por
+  outras IAs), carregados dinamicamente apenas no clique e refletindo exercício,
+  recorte, filtros e ordenação ativos.
 - `fiscal`: `FiscalSecretariatView` (seção 7.4).
 - `payroll`: `PayrollPanel` (seção 7.5) ou `Skeleton h-96 w-full`.
 - `revenue` (`Receitas`): `RevenuePanel` (seção 7.8) — seletor **Ano das
@@ -1616,8 +1619,9 @@ atualizar este documento.
 | `src/lib/functional-classification.ts` | emenda, filtros funcionais |
 | `src/lib/expense-breakdown.ts` | limpeza de descrição, linhas por conta+fonte |
 | `src/lib/execution-export.ts` | exportação XLSX/CSV/JSON do recorte filtrado (client-side) |
-| `src/lib/credits-report.ts` | agregações, ordenação e resumo da aba Créditos adicionais (compartilhados entre tela e PDF) |
+| `src/lib/credits-report.ts` | agregações, ordenação e resumo da aba Créditos adicionais (compartilhados entre tela, PDF, JSON e Markdown) |
 | `src/lib/credits-pdf-export.ts` | geração client-side do relatório executivo em PDF (`jspdf` + `jspdf-autotable`, import dinâmico) |
+| `src/lib/credits-structured-export.ts` | geração client-side dos relatórios em JSON estruturado e Markdown para consumo por outra IA |
 | `src/components/domain/budget-credits-panel.tsx` | painel da aba `Créditos adicionais` (`HorizontalBarList`, `DumbbellChart`, `ExecutionTablePanel`) |
 | `src/lib/organization-acronym.ts` | siglas |
 | `src/components/domain/execution-breakdown-panel.tsx` | cartões da aba `Gráficos`: `ExecutionChartCard`, gráficos do ciclo, dispersão e `BudgetChangeChart`; `ExecutionTablePanel` sem uso desde 2026-10-01 (seção 9, item 26) |

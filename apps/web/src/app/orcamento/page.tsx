@@ -14,7 +14,11 @@ import { toast } from 'sonner';
 import { PayrollPanel, type PayrollDto } from '@/components/domain/payroll-panel';
 import { RevenuePanel } from '@/components/domain/revenue-panel';
 import { BudgetCreditsPanel } from '@/components/domain/budget-credits-panel';
-import type { CreditFocus } from '@/lib/credits-report';
+import type {
+  CreditFocus,
+  CreditsActiveFilterValues,
+  CreditsReportFormat,
+} from '@/lib/credits-report';
 import { FunctionalClassificationFilters } from '@/components/domain/functional-classification-filters';
 import { FiscalSecretariatView } from '@/components/domain/fiscal-secretariat-view';
 import {
@@ -407,7 +411,9 @@ function OrcamentoPageContent() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json'>('xlsx');
   const [creditFocus, setCreditFocus] = useState<CreditFocus>('increases');
-  const [isExportingCreditsPdf, setIsExportingCreditsPdf] = useState(false);
+  const [creditsReportOpen, setCreditsReportOpen] = useState(false);
+  const [creditsReportFormat, setCreditsReportFormat] = useState<CreditsReportFormat>('pdf');
+  const [isExportingCreditsReport, setIsExportingCreditsReport] = useState(false);
 
   const [organizationCode, setOrganizationCode] = useState(allValue);
   const [unitFilter, setUnitFilter] = useState(allValue);
@@ -864,9 +870,9 @@ function OrcamentoPageContent() {
     }
   }, [dimensionActions, exportFormat, loadedYear, year]);
 
-  // Relatório PDF dos créditos adicionais sob o recorte, filtros e ordenação ativos.
-  // Importação dinâmica mantém jsPDF fora do bundle inicial da rota.
-  const handleExportCreditsPdf = useCallback(async () => {
+  // Relatório dos créditos adicionais (PDF, JSON ou Markdown) sob o recorte, filtros
+  // e ordenação ativos. Importações dinâmicas mantêm os geradores fora do bundle inicial.
+  const handleExportCreditsReport = useCallback(async () => {
     if (dimensionActions.length === 0) {
       toast.error('Não há ações correspondentes aos filtros aplicados para gerar o relatório.');
       return;
@@ -877,50 +883,72 @@ function OrcamentoPageContent() {
       return;
     }
     const filterDescriptions: string[] = [];
+    const activeFilterValues: CreditsActiveFilterValues = {};
     if (organizationCode !== allValue) {
       const label =
         organizationOptions.find((item) => item.value === organizationCode)?.label ?? organizationCode;
       filterDescriptions.push(`Órgão: ${label}`);
+      activeFilterValues.organization = label;
     }
     if (unitFilter !== allValue) {
       const label = unitOptions.find((item) => item.value === unitFilter)?.label ?? unitFilter;
       filterDescriptions.push(`Unidade: ${label}`);
+      activeFilterValues.unit = label;
     }
     if (sourceFilter !== allValue) {
       const label = sourceOptions.find((item) => item.value === sourceFilter)?.label ?? sourceFilter;
       filterDescriptions.push(`Fonte: ${label}`);
+      activeFilterValues.source = label;
     }
     if (functionFilter !== allValue) {
       filterDescriptions.push(`Função: ${functionFilter}`);
+      activeFilterValues.functionCode = functionFilter;
     }
     if (subfunctionFilter !== allValue) {
       filterDescriptions.push(`Subfunção: ${subfunctionFilter}`);
+      activeFilterValues.subfunctionCode = subfunctionFilter;
     }
     if (search.trim()) {
       filterDescriptions.push(`Busca: "${search.trim()}"`);
+      activeFilterValues.search = search.trim();
     }
 
-    setIsExportingCreditsPdf(true);
+    const reportInput = {
+      actions: dimensionActions,
+      year: exportYear,
+      isAmendments: view === 'amendments',
+      focus: creditFocus,
+      vigenteImport: metadata?.vigenteImport ?? null,
+      filterDescriptions,
+      activeFilterValues,
+    };
+
+    setIsExportingCreditsReport(true);
     try {
-      const { exportCreditsPdf } = await import('@/lib/credits-pdf-export');
-      const result = exportCreditsPdf({
-        actions: dimensionActions,
-        year: exportYear,
-        isAmendments: view === 'amendments',
-        focus: creditFocus,
-        vigenteImport: metadata?.vigenteImport ?? null,
-        filterDescriptions,
-      });
-      toast.success(
-        `Relatório PDF gerado (${result.pages} página(s), ${result.movedActionsCount.toLocaleString('pt-BR')} ação(ões) alteradas).`,
-      );
+      if (creditsReportFormat === 'pdf') {
+        const { exportCreditsPdf } = await import('@/lib/credits-pdf-export');
+        const result = exportCreditsPdf(reportInput);
+        setCreditsReportOpen(false);
+        toast.success(
+          `Relatório PDF gerado (${result.pages} página(s), ${result.movedActionsCount.toLocaleString('pt-BR')} ação(ões) alteradas).`,
+        );
+      } else {
+        const { exportCreditsStructured } = await import('@/lib/credits-structured-export');
+        const result = exportCreditsStructured(reportInput, creditsReportFormat);
+        setCreditsReportOpen(false);
+        const formatName = creditsReportFormat === 'json' ? 'JSON' : 'Markdown';
+        toast.success(
+          `Relatório ${formatName} gerado (${result.movedActionsCount.toLocaleString('pt-BR')} ação(ões) alteradas).`,
+        );
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao gerar relatório PDF.');
+      toast.error(err instanceof Error ? err.message : 'Erro ao gerar relatório.');
     } finally {
-      setIsExportingCreditsPdf(false);
+      setIsExportingCreditsReport(false);
     }
   }, [
     creditFocus,
+    creditsReportFormat,
     dimensionActions,
     functionFilter,
     loadedYear,
@@ -1081,16 +1109,49 @@ function OrcamentoPageContent() {
         </div>
       ) : contentView === 'credits' ? (
         <div className="flex shrink-0 gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="border-[#c3c6bf] bg-white text-[#4a504b] shadow-none hover:bg-stone-100"
-            onClick={() => void handleExportCreditsPdf()}
-            disabled={isExportingCreditsPdf || dimensionActions.length === 0}
-          >
-            <FileDownIcon data-icon="inline-start" />
-            {isExportingCreditsPdf ? 'Gerando PDF…' : 'Gerar relatório PDF'}
-          </Button>
+          <Popover open={creditsReportOpen} onOpenChange={setCreditsReportOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className="border-[#c3c6bf] bg-white text-[#4a504b] shadow-none hover:bg-stone-100"
+              >
+                <FileDownIcon data-icon="inline-start" />
+                Gerar relatório
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72 space-y-4">
+              <div className="space-y-1.5">
+                <Label className={filterFieldLabelClass}>Formato do relatório</Label>
+                <Select
+                  value={creditsReportFormat}
+                  onValueChange={(value) => setCreditsReportFormat(value as CreditsReportFormat)}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    <SelectItem value="pdf">PDF (.pdf)</SelectItem>
+                    <SelectItem value="json">JSON estruturado (.json)</SelectItem>
+                    <SelectItem value="md">Markdown (.md)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs leading-relaxed text-[#4a504b]">
+                  JSON e Markdown incluem metodologia e tabelas completas para análise por outra IA.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => void handleExportCreditsReport()}
+                disabled={isExportingCreditsReport || dimensionActions.length === 0}
+              >
+                <FileDownIcon data-icon="inline-start" />
+                {isExportingCreditsReport ? 'Gerando relatório…' : 'Baixar relatório'}
+              </Button>
+            </PopoverContent>
+          </Popover>
         </div>
       ) : null}
     </div>

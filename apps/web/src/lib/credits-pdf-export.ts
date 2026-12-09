@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import { formatMoney } from '@/lib/api';
-import { downloadBlob, todayStamp } from '@/lib/export-utils';
+import { downloadBlob } from '@/lib/export-utils';
 import type { BudgetChangeRow } from '@/lib/execution-monitor';
 import { formatPercent, signedMoney } from '@/lib/number-format';
 import { readableName } from '@/lib/readable-name';
@@ -10,22 +10,15 @@ import {
   CREDIT_CENT_TOLERANCE,
   formatCreditActionLabel,
   formatCreditOrgTableLabel,
+  formatCreditsReportFilename,
   formatPeriodReference,
   type CreditFocus,
   type CreditsRankEntry,
+  type CreditsReportExportInput,
   type CreditsReportSnapshot,
 } from '@/lib/credits-report';
-import type { BudgetAction, BudgetImport } from '@/types/domain';
 
-export interface CreditsPdfExportInput {
-  actions: BudgetAction[];
-  year: number;
-  isAmendments?: boolean;
-  focus?: CreditFocus;
-  vigenteImport?: BudgetImport | null;
-  filterDescriptions?: string[];
-  generatedAt?: Date;
-}
+export type CreditsPdfExportInput = CreditsReportExportInput;
 
 export interface CreditsPdfExportResult {
   filename: string;
@@ -71,8 +64,7 @@ export function pdfSafeText(value: string): string {
 }
 
 export function defaultCreditsPdfFilename(year: number, isAmendments: boolean): string {
-  const scopeSlug = isAmendments ? 'emendas-' : '';
-  return `creditos-adicionais-${scopeSlug}${year}-${todayStamp()}.pdf`;
+  return formatCreditsReportFilename(year, isAmendments, 'pdf');
 }
 
 function formatGeneratedTimestamp(date: Date): string {

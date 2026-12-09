@@ -8,6 +8,7 @@ import {
   type BudgetChangeRow,
   type ExecutionTotals,
 } from '@/lib/execution-monitor';
+import { todayStamp } from '@/lib/export-utils';
 import { formatPercent, signedCompactMoney } from '@/lib/number-format';
 import { readableName } from '@/lib/readable-name';
 import type { BudgetAction, BudgetImport } from '@/types/domain';
@@ -15,6 +16,45 @@ import type { BudgetAction, BudgetImport } from '@/types/domain';
 export type CreditFocus = 'increases' | 'net' | 'reductions';
 
 export type CreditSortMetric = 'increases' | 'netChange' | 'reductions';
+
+export type CreditsReportFormat = 'pdf' | 'json' | 'md';
+
+export interface CreditsActiveFilterValues {
+  organization?: string;
+  unit?: string;
+  source?: string;
+  functionCode?: string;
+  subfunctionCode?: string;
+  search?: string;
+}
+
+export interface CreditsReportExportInput {
+  actions: BudgetAction[];
+  year: number;
+  isAmendments?: boolean;
+  focus?: CreditFocus;
+  vigenteImport?: BudgetImport | null;
+  filterDescriptions?: string[];
+  activeFilterValues?: CreditsActiveFilterValues;
+  generatedAt?: Date;
+}
+
+export const CREDITS_METHODOLOGY_NOTE =
+  'A coluna Suplementado do QDD vem líquida por linha; acréscimos e reduções por linha representam limites inferiores da movimentação bruta, e o saldo líquido (atualizada - inicial) é exato.';
+
+export function formatCreditsReportFilename(
+  year: number,
+  isAmendments: boolean,
+  ext: CreditsReportFormat,
+): string {
+  const scopeSlug = isAmendments ? 'emendas-' : '';
+  return `creditos-adicionais-${scopeSlug}${year}-${todayStamp()}.${ext}`;
+}
+
+export function netChangeRatioPercent(initialBudget: number, netChange: number): number | null {
+  if (initialBudget <= CREDIT_CENT_TOLERANCE) return null;
+  return (netChange / initialBudget) * 100;
+}
 
 export const CREDIT_FOCUS_OPTIONS: readonly {
   id: CreditFocus;
@@ -167,6 +207,7 @@ export interface CreditsReportSnapshot {
   groupRows: BudgetChangeRow[];
   movedOrgs: BudgetChangeRow[];
   movedActions: ActionBudgetChangeRow[];
+  movedSources: BudgetChangeRow[];
   movedGroups: BudgetChangeRow[];
   topOrgs: CreditsRankEntry[];
   topActions: CreditsRankEntry[];
@@ -222,6 +263,7 @@ export function buildCreditsReportSnapshot(
 
   const movedOrgs = sortCreditRows(orgRows.filter(hasBudgetMovement), focus);
   const movedActions = sortCreditRows(actionRows.filter(hasBudgetMovement), focus);
+  const movedSources = sortCreditRows(sourceRows.filter(hasBudgetMovement), focus);
   const movedGroups = sortCreditRows(groupRows.filter(hasBudgetMovement), focus);
 
   const topOrgs = sortCreditRows(
@@ -270,6 +312,7 @@ export function buildCreditsReportSnapshot(
     groupRows,
     movedOrgs,
     movedActions,
+    movedSources,
     movedGroups,
     topOrgs,
     topActions,
