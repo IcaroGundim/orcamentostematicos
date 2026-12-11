@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { PayrollPanel, type PayrollDto } from '@/components/domain/payroll-panel';
 import { ProcurementPanel } from '@/components/domain/procurement-panel';
 import { RevenuePanel } from '@/components/domain/revenue-panel';
+import { SupplierPanel } from '@/components/domain/supplier-panel';
 import { BudgetCreditsPanel } from '@/components/domain/budget-credits-panel';
 import type {
   CreditFocus,
@@ -94,7 +95,7 @@ import { organizationAcronym } from '@/lib/organization-acronym';
 import { readableName } from '@/lib/readable-name';
 import { exerciseQuery, resolveLoadedYearMismatch, useExercise } from '@/lib/use-exercise';
 import { payrollHeadcountForQddScope } from '@/lib/payroll-scope';
-import type { ProcurementDto } from '@/lib/procurement';
+import { decodeProcurementDto, type ProcurementDto, type ProcurementWireDto } from '@/lib/procurement';
 import type { RevenueDto } from '@/lib/revenue';
 import { cn } from '@/lib/utils';
 import type { BudgetAction, Metadata, Organization } from '@/types/domain';
@@ -113,7 +114,15 @@ type ViewId = 'geral' | 'amendments';
  * mesma data e voltou em 2026-10-14 (contrato, seção 9, item 26). `Receitas` entrou em
  * 2026-10-15, por último: depois do ciclo da despesa (seção 9, item 15).
  */
-type ContentView = 'actions' | 'overview' | 'credits' | 'fiscal' | 'payroll' | 'revenue' | 'procurement';
+type ContentView =
+  | 'actions'
+  | 'overview'
+  | 'credits'
+  | 'fiscal'
+  | 'payroll'
+  | 'revenue'
+  | 'procurement'
+  | 'suppliers';
 
 const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'geral', label: 'Geral' },
@@ -128,6 +137,7 @@ const CONTENT_VIEWS: { id: ContentView; label: string }[] = [
   { id: 'payroll', label: 'Folha de pagamento' },
   { id: 'revenue', label: 'Receitas' },
   { id: 'procurement', label: 'Licitações' },
+  { id: 'suppliers', label: 'Fornecedores' },
 ];
 
 /**
@@ -142,11 +152,11 @@ const pagePadding = 'px-6 xl:px-10';
 
 /** "Ações, Gráficos, Créditos adicionais, Órgão, Folha de pagamento e Receitas" — derivado para não desatualizar o rótulo. */
 /**
- * Receitas e Licitações têm API restrita à SEPLAN: para o visualizador de orçamento
- * as abas somem, em vez de abrirem com erro de permissão.
+ * Receitas, Licitações e Fornecedores têm API restrita à SEPLAN: para o visualizador
+ * de orçamento as abas somem, em vez de abrirem com erro de permissão.
  */
 const VIEWER_CONTENT_VIEWS = CONTENT_VIEWS.filter(
-  (item) => item.id !== 'revenue' && item.id !== 'procurement',
+  (item) => item.id !== 'revenue' && item.id !== 'procurement' && item.id !== 'suppliers',
 );
 
 const CONTENT_VIEWS_LABEL = new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(
@@ -426,6 +436,9 @@ function OrcamentoPageContent() {
   const [revenueError, setRevenueError] = useState<string | null>(null);
   const [procurements, setProcurements] = useState<ProcurementDto | undefined>(undefined);
   const [procurementsError, setProcurementsError] = useState<string | null>(null);
+  /** Ano escolhido na aba Licitações; `null` = o padrão da rota (ano corrente). */
+  const [procurementYear, setProcurementYear] = useState<number | null>(null);
+  const procurementSeqRef = useRef(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json'>('xlsx');
   const [creditFocus, setCreditFocus] = useState<CreditFocus>('increases');
@@ -500,19 +513,7 @@ function OrcamentoPageContent() {
           }
         });
 
-      // Licitações e contratos: Portal das Licitações do TCE-AC, coletado por job
-      // e vinculado aos órgãos/unidades do exercício corrente. Opcional (R2).
-      setProcurements(undefined);
-      setProcurementsError(null);
-      api<ProcurementDto>(`/procurements${q}`)
-        .then((response) => {
-          if (requestSeq === loadSeqRef.current) setProcurements(response);
-        })
-        .catch((error: unknown) => {
-          if (requestSeq === loadSeqRef.current) {
-            setProcurementsError(error instanceof Error ? error.message : 'falha ao consultar a API.');
-          }
-        });
+      // Licitações e contratos têm carga própria (efeito abaixo): não seguem o exercício.
     } finally {
       if (requestSeq === loadSeqRef.current) setIsLoading(false);
     }
@@ -543,6 +544,31 @@ function OrcamentoPageContent() {
       );
     });
   }, [session, load]);
+
+  // Licitações e contratos (Portal das Licitações do TCE-AC, coletado por job): ano
+  // próprio da aba, independente do exercício do cabeçalho (contrato, seção 7.9).
+  // Todos os anos juntos passam de 30 MB, então cada ano é uma consulta — a exceção
+  // registrada na R2. Enquanto o ano novo chega, o anterior segue na tela.
+  // Só a SEPLAN: a rota recusa os demais papéis e a aba nem aparece para eles.
+  useEffect(() => {
+    if (session?.user.role !== 'SEPLAN_ADMIN') return;
+    const requestSeq = ++procurementSeqRef.current;
+    // Um erro do ano anterior não pode esconder a nova consulta: o painel volta a
+    // mostrar os dados que tem, com "Carregando AAAA…", até a resposta chegar.
+    setProcurementsError(null);
+    api<ProcurementWireDto>(`/procurements${procurementYear != null ? `?ano=${procurementYear}` : ''}`)
+      .then((response) => {
+        if (requestSeq !== procurementSeqRef.current) return;
+        // Resposta compacta (colunas + linhas), para caber no limite da Vercel.
+        setProcurements(decodeProcurementDto(response));
+        setProcurementsError(null);
+      })
+      .catch((error: unknown) => {
+        if (requestSeq === procurementSeqRef.current) {
+          setProcurementsError(error instanceof Error ? error.message : 'falha ao consultar a API.');
+        }
+      });
+  }, [session, procurementYear]);
 
   // A estrutura do QDD muda entre exercícios: manter órgão/unidade/fonte de outro
   // ano deixaria a tela filtrada por algo que não existe no exercício escolhido.
@@ -1030,7 +1056,8 @@ function OrcamentoPageContent() {
     contentView === 'fiscal' ||
     contentView === 'payroll' ||
     contentView === 'revenue' ||
-    contentView === 'procurement';
+    contentView === 'procurement' ||
+    contentView === 'suppliers';
   const isAmendmentsDimension = view === 'amendments';
   // Régua segue o recorte: em Emendas parlamentares, os totais das ações de emenda.
   const dimensionTotals = isAmendmentsDimension ? amendmentTotals : totals;
@@ -1525,10 +1552,24 @@ function OrcamentoPageContent() {
                 error={procurementsError}
                 actions={actions}
                 organizations={organizations}
+                budgetYear={loadedYear}
+                selectedYear={procurementYear}
+                onYearChange={setProcurementYear}
                 pagePadding={pagePadding}
                 onOpenBudgetOrganization={openBudgetOrganization}
               />
             </TabsContent>
+
+            {/*
+              Fornecedores: todos os anos coletados do TCE-AC, agregados e paginados no
+              servidor (`/api/suppliers`). Não segue o exercício do cabeçalho; só a SEPLAN.
+              A primeira consulta sai quando a aba é aberta (seção 7.10).
+            */}
+            {isSeplan ? (
+              <TabsContent value="suppliers" forceMount>
+                <SupplierPanel active={contentView === 'suppliers'} pagePadding={pagePadding} />
+              </TabsContent>
+            ) : null}
           </Tabs>
         )}
       </main>

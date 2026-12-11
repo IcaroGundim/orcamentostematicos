@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useRef, useState } from 'react';
+import { Fragment, memo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDownIcon, XIcon } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -820,19 +820,25 @@ function DuodecimoBlock({
 // ── Seletor de ano ───────────────────────────────────────────────────────────
 
 /**
- * Anos com receita coletada, do mais recente ao mais antigo. Só troca o ano
- * mostrado na aba: os dados de todos os anos já vieram na carga (R2).
+ * Anos de uma aba com seletor próprio (Receitas, Licitações), do mais recente ao
+ * mais antigo. Na Receitas só troca o ano mostrado, porque todos os anos já vieram
+ * na carga (R2); na Licitações cada ano é uma consulta (seção 7.9).
  */
-function YearSelector({
+export function YearSelector({
   years,
   value,
   onChange,
   pagePadding,
+  label = 'Ano das receitas',
+  note,
 }: {
   years: number[];
   value: number;
   onChange: (year: number) => void;
   pagePadding: string;
+  label?: string;
+  /** Texto curto à direita dos anos (ex.: "carregando 2022…"). */
+  note?: ReactNode;
 }) {
   return (
     <div
@@ -842,9 +848,9 @@ function YearSelector({
       )}
     >
       <span className="shrink-0 text-[11.5px] font-semibold uppercase tracking-[0.09em] text-[#80857f]">
-        Ano das receitas
+        {label}
       </span>
-      <div role="group" aria-label="Ano das receitas" className="flex shrink-0 gap-4">
+      <div role="group" aria-label={label} className="flex shrink-0 gap-4">
         {years.map((year) => (
           <button
             key={year}
@@ -862,6 +868,7 @@ function YearSelector({
           </button>
         ))}
       </div>
+      {note ? <span className="shrink-0 text-[12.5px] text-[#80857f]">{note}</span> : null}
     </div>
   );
 }

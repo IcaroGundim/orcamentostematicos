@@ -23,8 +23,12 @@ export type SearchableComboboxItem = {
 export type SearchableComboboxProps = {
   value: string;
   onChange: (value: string) => void;
+  onSearchChange?: (search: string) => void;
   items: SearchableComboboxItem[];
   placeholder?: string;
+  emptyMessage?: string;
+  ariaLabel?: string;
+  inputId?: string;
   disabled?: boolean;
   className?: string;
   triggerClassName?: string;
@@ -58,8 +62,12 @@ const initialScrollMetrics: ScrollMetrics = {
 export function SearchableCombobox({
   value,
   onChange,
+  onSearchChange,
   items,
   placeholder = 'Selecione...',
+  emptyMessage = 'Nenhum resultado',
+  ariaLabel,
+  inputId,
   disabled = false,
   className,
   triggerClassName,
@@ -76,15 +84,16 @@ export function SearchableCombobox({
   const inputRef = useRef<HTMLInputElement>(null);
   const ignoreFocusRef = useRef(false);
   const scrollViewportId = useId();
+  const listboxId = useId();
 
   const selected = items.find((item) => item.value === value);
   const displayValue = selected?.label ?? '';
 
   const filtered = useMemo(() => {
-    if (!inputValue.trim()) return items;
+    if (onSearchChange || !inputValue.trim()) return items;
     const q = normalize(inputValue);
     return items.filter((item) => normalize(item.label).includes(q));
-  }, [inputValue, items]);
+  }, [inputValue, items, onSearchChange]);
 
   const updateScrollMetrics = useCallback(() => {
     const viewport = scrollViewportRef.current;
@@ -109,9 +118,20 @@ export function SearchableCombobox({
     });
   }, []);
 
-  function closeCombobox() {
+  const closeCombobox = useCallback(() => {
     setOpen(false);
     setInputValue('');
+    onSearchChange?.('');
+  }, [onSearchChange]);
+
+  function selectItem(item: SearchableComboboxItem) {
+    onChange(item.value);
+    closeCombobox();
+    // Keep focus on the trigger when a keyboard user activates a portaled option.
+    if (document.activeElement !== inputRef.current) {
+      ignoreFocusRef.current = true;
+      inputRef.current?.focus();
+    }
   }
 
   const updatePosition = useCallback(() => {
@@ -190,6 +210,10 @@ export function SearchableCombobox({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         closeCombobox();
+        if (contentRef.current?.contains(document.activeElement)) {
+          ignoreFocusRef.current = true;
+          inputRef.current?.focus();
+        }
       }
     }
 
@@ -201,7 +225,7 @@ export function SearchableCombobox({
       document.removeEventListener('focusin', handleFocusIn);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [closeCombobox, open]);
 
   function openCombobox() {
     if (disabled) return;
@@ -244,6 +268,10 @@ export function SearchableCombobox({
         )}
         onPointerDown={(e) => {
           if (disabled) return;
+          if (e.target === inputRef.current) {
+            openCombobox();
+            return;
+          }
           if (open) {
             // Segundo clique no trigger: retrai. preventDefault evita reabrir
             // via foco; o guard cobre navegadores que ainda disparam o focus.
@@ -254,7 +282,7 @@ export function SearchableCombobox({
             window.setTimeout(() => {
               ignoreFocusRef.current = false;
             }, 0);
-          } else if (e.target !== inputRef.current) {
+          } else {
             // Clique no chevron/área do trigger (não no input): abre e foca.
             e.preventDefault();
             openCombobox();
@@ -263,14 +291,34 @@ export function SearchableCombobox({
         }}
       >
         <input
+          id={inputId}
           ref={inputRef}
           disabled={disabled}
           className="min-w-0 flex-1 truncate bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           placeholder={placeholder}
+          aria-label={ariaLabel}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
           value={open ? inputValue : displayValue}
           onChange={(e) => {
             setInputValue(e.target.value);
+            onSearchChange?.(e.target.value);
             setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' && open) {
+              const firstOption = scrollViewportRef.current?.querySelector('button');
+              if (firstOption) {
+                e.preventDefault();
+                firstOption.focus();
+              }
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (!open) openCombobox();
+              else if (filtered.length === 1) selectItem(filtered[0]);
+            }
           }}
           onFocus={() => {
             if (disabled) return;
@@ -278,7 +326,6 @@ export function SearchableCombobox({
               ignoreFocusRef.current = false;
               return;
             }
-            setInputValue('');
             setOpen(true);
           }}
         />
@@ -300,7 +347,9 @@ export function SearchableCombobox({
               <div
                 ref={contentRef}
                 data-slot="searchable-combobox-content"
+                id={listboxId}
                 role="listbox"
+                aria-label={ariaLabel}
                 // Impede que componentes de dismiss (ex.: Radix Popover com modal={false})
                 // tratem a interação no menu portado como clique "fora" e fechem o pai.
                 onPointerDown={(e) => e.stopPropagation()}
@@ -324,24 +373,30 @@ export function SearchableCombobox({
                   ref={scrollViewportRef}
                   className="searchable-combobox-scrollbar max-h-[min(20rem,60vh)] overflow-y-auto overscroll-contain p-1 pr-4"
                   onScroll={updateScrollMetrics}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                    const target = event.target as HTMLElement;
+                    if (target.tagName !== 'BUTTON') return;
+                    event.preventDefault();
+                    if (event.key === 'ArrowDown') (target.nextElementSibling as HTMLElement | null)?.focus();
+                    else ((target.previousElementSibling as HTMLElement | null) ?? inputRef.current)?.focus();
+                  }}
                 >
                   {filtered.length > 0 ? (
                     filtered.map((item) => (
                       <button
                         key={item.value || '__empty__'}
                         type="button"
+                        role="option"
+                        aria-selected={item.value === value}
                         data-highlighted={undefined}
                         data-state={item.value === value ? 'checked' : undefined}
                         className={cn(
                           dropdownItemClassName,
                           'items-start rounded-lg px-3 py-2.5 pr-9 hover:bg-muted/70 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=checked]:hover:bg-primary/90 data-[state=checked]:hover:text-primary-foreground data-[state=checked]:focus:bg-primary data-[state=checked]:focus:text-primary-foreground',
                         )}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          onChange(item.value);
-                          setInputValue('');
-                          setOpen(false);
-                        }}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => selectItem(item)}
                       >
                         <span className="min-w-0 flex-1 whitespace-normal break-words text-left leading-snug">
                           {item.label}
@@ -359,7 +414,7 @@ export function SearchableCombobox({
                       </button>
                     ))
                   ) : (
-                    <div className={dropdownEmptyClassName}>Nenhum resultado</div>
+                    <div className={dropdownEmptyClassName} role="status">{emptyMessage}</div>
                   )}
                 </div>
                 <div

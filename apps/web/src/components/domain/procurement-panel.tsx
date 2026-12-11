@@ -59,6 +59,7 @@ import { readableName } from '@/lib/readable-name';
 import { cn } from '@/lib/utils';
 import type { BudgetAction, Organization } from '@/types/domain';
 import { MicroLabel, Ring, VizBlock, VizEmpty, useChartTooltip } from './execution-visuals';
+import { YearSelector } from './revenue-panel';
 
 const ALL = 'ALL';
 const UNMATCHED = PROCUREMENT_UNMATCHED_KEY;
@@ -235,7 +236,7 @@ function exportCsv(rows: ProcurementRecordDto[], year: number, todayIso: string)
 
 // ── Peças ────────────────────────────────────────────────────────────────────
 
-function KpiCell({
+export function KpiCell({
   label,
   value,
   detail,
@@ -320,11 +321,23 @@ function SortHeader({
 
 // ── Painel ───────────────────────────────────────────────────────────────────
 
+const EMPTY_ACTIONS: BudgetAction[] = [];
+const EMPTY_ORGANIZATIONS: Organization[] = [];
+
 interface ProcurementPanelProps {
   data: ProcurementDto | undefined;
   error: string | null;
+  /** Ações e cadastro do exercício carregado no cabeçalho (dotação e nomes). */
   actions: BudgetAction[];
   organizations: Organization[];
+  /**
+   * Exercício do QDD carregado no cabeçalho. A dotação só entra quando ele é o ano
+   * mostrado na aba: cruzar contratos de 2022 com a dotação de 2026 enganaria.
+   */
+  budgetYear: number | null;
+  /** Ano escolhido no seletor da aba (`null` = o padrão da rota). */
+  selectedYear: number | null;
+  onYearChange: (year: number) => void;
   pagePadding: string;
   onOpenBudgetOrganization: (organizationCode: string, unitCode?: string | null) => void;
 }
@@ -332,11 +345,23 @@ interface ProcurementPanelProps {
 export const ProcurementPanel = memo(function ProcurementPanel({
   data,
   error,
-  actions,
-  organizations,
+  actions: headerActions,
+  organizations: headerOrganizations,
+  budgetYear,
+  selectedYear,
+  onYearChange,
   pagePadding,
   onOpenBudgetOrganization,
 }: ProcurementPanelProps) {
+  // O ano da aba é independente do exercício do cabeçalho (seção 7.9): dotação e
+  // cadastro do cabeçalho só valem quando os dois anos coincidem. Fora disso, os
+  // nomes vêm da própria rota (catálogo do ano ou do ano mais próximo).
+  const budgetAvailable = data != null && budgetYear === data.year;
+  const actions = useMemo(() => (budgetAvailable ? headerActions : EMPTY_ACTIONS), [budgetAvailable, headerActions]);
+  const organizations = useMemo(
+    () => (budgetAvailable ? headerOrganizations : EMPTY_ORGANIZATIONS),
+    [budgetAvailable, headerOrganizations],
+  );
   const [filters, setFilters] = useState<ProcurementFilters>(EMPTY_PROCUREMENT_FILTERS);
   const [page, setPage] = useState(1);
   const [expandedOrgs, setExpandedOrgs] = useState<Record<string, boolean>>({});
@@ -349,7 +374,7 @@ export const ProcurementPanel = memo(function ProcurementPanel({
   // Fixado na montagem: a vigência dos contratos é medida contra hoje em Rio Branco.
   const [todayIso] = useState(() => todayInRioBranco());
 
-  // Trocar o exercício limpa os filtros (checklist, item 5): órgão, unidade e
+  // Trocar o ano limpa os filtros (checklist, item 5): órgão, unidade e
   // modalidade de um ano podem não existir no outro. Ajuste no render, sem efeito.
   const [filtersYear, setFiltersYear] = useState<number | null>(data?.year ?? null);
   if (data && data.year !== filtersYear) {
@@ -396,8 +421,16 @@ export const ProcurementPanel = memo(function ProcurementPanel({
     for (const org of organizations) {
       for (const unit of org.units) map.set(`${org.code}/${unit.code}`, unit.name);
     }
+    for (const org of data?.byOrganization ?? []) {
+      if (!org.organizationCode) continue;
+      for (const unit of org.units) {
+        if (!unit.unitCode || unit.unitCode === '001') continue;
+        const key = `${org.organizationCode}/${unit.unitCode}`;
+        if (!map.has(key)) map.set(key, unit.unitName);
+      }
+    }
     return map;
-  }, [organizations]);
+  }, [organizations, data]);
 
   const { budgetByOrg, budgetByUnit } = useMemo(() => {
     const byOrg = new Map<string, BudgetSlice>();
@@ -519,7 +552,19 @@ export const ProcurementPanel = memo(function ProcurementPanel({
   );
   const supplierSummary = useMemo(() => summarizeProcurementSuppliers(filtered), [filtered]);
   const monthly = useMemo(() => procurementMonthlySeries(filtered, year), [filtered, year]);
-  const expiring = useMemo(() => expiringContracts(filtered, todayIso), [filtered, todayIso]);
+  // O alerta é sobre hoje, não sobre o ano escolhido: entram também os contratos de
+  // outros anos ainda vigentes, com os mesmos filtros (menos o período, que é do ano).
+  const otherYearsActive = useMemo(
+    () =>
+      data?.activeContractsOtherYears
+        ? filterProcurementRecords(data.activeContractsOtherYears, activeFilters, year, todayIso, ['period'])
+        : [],
+    [data, activeFilters, year, todayIso],
+  );
+  const expiring = useMemo(
+    () => expiringContracts([...filtered, ...otherYearsActive], todayIso),
+    [filtered, otherYearsActive, todayIso],
+  );
 
   const orgGroups = useMemo(
     () => aggregateProcurementGroups(filteredAllOrgs, (r) => r.organizationCode ?? UNMATCHED, todayIso),
@@ -662,15 +707,41 @@ export const ProcurementPanel = memo(function ProcurementPanel({
     filters.valueRange !== ALL ||
     filters.search.trim() !== '';
 
+  // ── Seletor de ano da aba (independente do exercício do cabeçalho) ──
+  const years = data?.availableYears ?? [];
+  const shownYear = selectedYear ?? data?.year ?? null;
+  const loadingYear = data != null && selectedYear != null && selectedYear !== data.year ? selectedYear : null;
+  const catalogNote =
+    data && data.catalogYear != null && data.catalogYear !== data.year
+      ? `Sem QDD de ${data.year}: órgãos pelo cadastro de ${data.catalogYear} (aproximação).`
+      : null;
+  const yearBar =
+    years.length > 0 && shownYear != null ? (
+      <YearSelector
+        label="Ano das licitações"
+        years={years}
+        value={shownYear}
+        onChange={(next) => {
+          // Clicar no ano já mostrado não reconsulta a rota.
+          if (next !== shownYear) onYearChange(next);
+        }}
+        pagePadding={pagePadding}
+        note={loadingYear != null && !error ? `Carregando ${loadingYear}…` : catalogNote}
+      />
+    ) : null;
+
   // ── Estados ──
   if (error) {
     return (
-      <div className={cn('py-10', pagePadding)}>
-        <VizEmpty>
-          Não foi possível carregar as licitações ({error}). Confira se o coletor{' '}
-          <code className="font-mono text-xs">npm run collect:procurements</code> já gravou o exercício.
-        </VizEmpty>
-      </div>
+      <>
+        {yearBar}
+        <div className={cn('py-10', pagePadding)}>
+          <VizEmpty>
+            Não foi possível carregar as licitações ({error}). Confira se o coletor{' '}
+            <code className="font-mono text-xs">npm run collect:procurements</code> já gravou o ano.
+          </VizEmpty>
+        </div>
+      </>
     );
   }
 
@@ -689,13 +760,16 @@ export const ProcurementPanel = memo(function ProcurementPanel({
 
   if (data.totalCount === 0) {
     return (
-      <div className={cn('py-10', pagePadding)}>
-        <VizEmpty>
-          Nenhum registro de licitação ou contrato coletado para o exercício {data.year}. Execute{' '}
-          <code className="font-mono text-xs">npm run collect:procurements -- --ano={data.year}</code> para
-          carregar os dados do TCE-AC.
-        </VizEmpty>
-      </div>
+      <>
+        {yearBar}
+        <div className={cn('py-10', pagePadding)}>
+          <VizEmpty>
+            Nenhum registro de licitação ou contrato coletado para {data.year}. Execute{' '}
+            <code className="font-mono text-xs">npm run collect:procurements -- --ano={data.year}</code> para
+            carregar os dados do TCE-AC.
+          </VizEmpty>
+        </div>
+      </>
     );
   }
 
@@ -737,6 +811,7 @@ export const ProcurementPanel = memo(function ProcurementPanel({
 
   return (
     <div className="pb-12">
+      {yearBar}
       {/* Linha de filtros: vale para régua, gráficos e tabelas da aba. */}
       <div
         className={cn(
@@ -893,7 +968,11 @@ export const ProcurementPanel = memo(function ProcurementPanel({
               </div>
             </>
           ) : (
-            <span className="text-[13px] text-[#80857f]">Sem dotação no QDD de {data.year} para este recorte.</span>
+            <span className="text-[13px] text-[#80857f]">
+              {budgetAvailable
+                ? `Sem dotação no QDD de ${data.year} para este recorte.`
+                : `A dotação aparece com o exercício ${data.year} escolhido no cabeçalho.`}
+            </span>
           )}
           <div className="ml-auto flex gap-2">
             <Button
@@ -950,8 +1029,8 @@ export const ProcurementPanel = memo(function ProcurementPanel({
         <KpiCell
           label="Contratos firmados"
           value={formatMoney(stats.contratos.value)}
-          detail={`${countLabel(stats.contratos.active, 'vigente', 'vigentes')} · ${stats.contratos.expiring.toLocaleString('pt-BR')} vencem em ${CONTRACT_EXPIRY_WINDOW_DAYS} dias`}
-          title={`${countLabel(stats.contratos.count, 'contrato', 'contratos')}. Vigente: fim da vigência a partir de hoje (${formatIsoDate(todayIso)}).`}
+          detail={`${countLabel(stats.contratos.active, 'vigente', 'vigentes')} · ${expiring.length.toLocaleString('pt-BR')} de qualquer ano vencem em ${CONTRACT_EXPIRY_WINDOW_DAYS} dias`}
+          title={`${countLabel(stats.contratos.count, 'contrato', 'contratos')} firmados em ${data.year}. Vigente: fim da vigência a partir de hoje (${formatIsoDate(todayIso)}). Contratos de outros anos ainda vigentes no recorte: ${otherYearsActive.length.toLocaleString('pt-BR')} (entram no alerta de vencimento abaixo e na aba Fornecedores).`}
           benchmark={bench ? shareOfState(stats.contratos.value, stateStats.contratos.value) : null}
           muted={!relevant.contratos}
         />
@@ -1088,7 +1167,7 @@ export const ProcurementPanel = memo(function ProcurementPanel({
                 <b>{countLabel(expiring.length, 'contrato', 'contratos')}</b> ({compactMoney(
                   expiring.reduce((acc, r) => acc + r.estimatedValue, 0),
                 )}) terminam até {formatIsoDate(expiring[expiring.length - 1].endIso)}: prazo para renovar, aditivar ou
-                licitar de novo.
+                licitar de novo. Entram contratos firmados em qualquer ano, não só em {data.year}.
               </>
             ) : null
           }
@@ -1108,8 +1187,11 @@ export const ProcurementPanel = memo(function ProcurementPanel({
           title="Comparativo por órgão"
           summary={
             <>
-              Indicadores de cada órgão com os filtros aplicados (exceto órgão e unidade), cruzados com a dotação
-              atualizada do QDD de {data.year}. Clique no cabeçalho para ordenar e no órgão para filtrar a aba.
+              Indicadores de cada órgão com os filtros aplicados (exceto órgão e unidade)
+              {budgetAvailable
+                ? `, cruzados com a dotação atualizada do QDD de ${data.year}`
+                : `; a dotação só entra com o exercício ${data.year} escolhido no cabeçalho`}
+              . Clique no cabeçalho para ordenar e no órgão para filtrar a aba.
             </>
           }
         >
@@ -1503,7 +1585,7 @@ export const ProcurementPanel = memo(function ProcurementPanel({
 
           {data.unmatchedEntities.length > 0 ? (
             <div className="mt-6 border border-[#e5d8b0] bg-[#fdfaf0] px-4 py-3 text-[12px] text-[#5c4813]">
-              <span className="font-semibold">Entidades do TCE-AC sem correspondência no QDD de {data.year}:</span>{' '}
+              <span className="font-semibold">Entidades do TCE-AC sem correspondência no cadastro de {data.catalogYear ?? data.year}:</span>{' '}
               {data.unmatchedEntities.map((e) => `${e.entityName} (${e.count})`).join(' · ')}
             </div>
           ) : null}
@@ -1948,7 +2030,9 @@ function ExpiringList({
                     )}
                   </td>
                   <td className="max-w-[28rem] px-3 py-2">
-                    <div className="font-mono text-[12px]">{r.number}</div>
+                    <div className="font-mono text-[12px]">
+                      {r.number}/{r.year}
+                    </div>
                     <div className="line-clamp-1 text-[12px] text-[#4a504b]" title={r.object ?? ''}>
                       {r.object ?? '—'}
                     </div>

@@ -70,7 +70,16 @@ Regras de uso:
    própria aba. Nenhuma rota nova pode ser consultada a cada interação;
    nada é re-carregado por troca de aba, filtro ou métrica.
    **A única exceção é a troca de exercício** (seção 3.1): ela recarrega tudo,
-   porque o QDD é outro. `load()` depende de `year`, e o efeito de sessão/redirect
+   porque o QDD é outro.
+   **Exceções registradas por volume (2026-12-11):** as abas `Licitações` e
+   `Fornecedores` não cabem numa carga só — os registros do TCE-AC de 2021 em
+   diante passam de 30 MB (na Vercel, a resposta era limitada a 4,5 MB; na VPS
+   do Estado o limite some, mas 30 MB na rede do Estado continuam inviáveis). A `Licitações` carrega **um ano por vez** (`/api/procurements?ano=`)
+   num efeito próprio, fora de `load()`, e trocar o ano da aba é uma consulta; a
+   `Fornecedores` consulta `/api/suppliers` (agregado e paginado no servidor) a
+   cada busca, ordenação ou página, e `/api/suppliers/detail` ao abrir um
+   fornecedor — a primeira consulta só sai quando a aba é aberta. Nenhuma das
+   duas segue o exercício do cabeçalho (seção 9, item 29). `load()` depende de `year`, e o efeito de sessão/redirect
    é separado do de carga — juntá-los faria o redirecionamento ser reavaliado a
    cada troca de ano.
 3. **R3 — Agregações são funções puras.** Toda agregação mora em
@@ -141,8 +150,10 @@ Regras de uso:
     `SEPLAN_ADMIN` e `ORCAMENTO_VISUALIZADOR`. Qualquer outra sessão vai para a
     tela inicial do seu papel (`homeRouteForRole`, `src/lib/roles.ts`), e a
     falta de sessão vai para `/login`. O módulo não escreve em nenhuma tabela:
-    nenhuma rota de escrita nova para este domínio. As abas Receitas e Licitações,
-    o assistente e as Configurações são só da SEPLAN.
+    nenhuma rota de escrita nova para este domínio. As abas Receitas, Licitações e
+    Fornecedores, o assistente e as Configurações são só da SEPLAN (as rotas
+    `/api/revenue`, `/api/procurements` e `/api/suppliers*` recusam os demais
+    papéis, e a página nem monta as abas para eles).
 
     O `ORCAMENTO_VISUALIZADOR` existe para quem precisa acompanhar a execução sem
     participar da curadoria: vê a execução do **estado inteiro**, com filtros de
@@ -983,6 +994,45 @@ em `ProcurementRecord`. Tudo que a aba calcula é função pura em `procurement.
 testes em `procurement.test.ts`; o componente só filtra e desenha (10.7). A vigência
 é medida contra **hoje em Rio Branco** (`todayInRioBranco`), fixado na montagem da aba.
 
+- **Anos, sem depender do exercício** (desde 2026-12-11): a coleta vai de
+  `PROCUREMENT_FIRST_YEAR` (2021, escolha do dono do produto; o portal tem dados
+  desde 2012) até o ano corrente, haja ou não QDD do ano. O "ano" de um registro
+  é o ano do processo no portal (o `ANO` da consulta ao TCE-AC), não o exercício
+  orçamentário de quem paga.
+- **Vínculo com órgãos em anos sem QDD** (`nearestCatalogYear`): coleta e rota usam
+  o catálogo `ExerciseOrganization`/`ExerciseUnit` do próprio ano ou, sem ele, o do
+  ano mais próximo (no empate, o mais recente). 2021–2023 ficam assim no catálogo
+  de 2024 — **aproximação**, porque a estrutura de governo muda; mesmo assim
+  vincula 98,4% a 99,6% dos registros (conferido em 2026-12-11; o resto é
+  sobretudo o IGESAC, extinto). A aba avisa ao lado do seletor de ano.
+- **Dotação só no próprio exercício**: o perfil do órgão e a coluna "Contr. ÷
+  dotação" só usam a dotação quando o ano da aba é o exercício carregado no
+  cabeçalho. Cruzar contratos de 2022 com a dotação de 2026 seria um número sem
+  sentido; fora disso a aba diz em qual exercício a dotação aparece.
+- **Chave estável de um registro**: tipo + ano + `externalId` (o id do portal,
+  `procurementStableKey`). O `id` do banco muda a cada coleta, porque o coletor
+  apaga e regrava o recorte (ano, tipo). Dado futuro que se ligue a um contrato
+  (pagamentos) usa a chave estável, nunca o `id`.
+- **Vencimentos de qualquer ano**: a rota devolve, além do ano escolhido, os
+  contratos **de outros anos** vigentes hoje (`activeContractsOtherYears`). O bloco
+  "Contratos que vencem nos próximos 90 dias" e a contagem de vencimentos da régua
+  usam os dois, com os mesmos filtros (menos o período, que é do ano), porque o
+  alerta é sobre hoje. O valor e o nº de "Contratos firmados" continuam sendo só
+  os do ano escolhido.
+- **Transporte compacto** (`ProcurementWireDto`, `encodeProcurementRecords` /
+  `decodeProcurementDto`): um ano inteiro em JSON comum chega a 5,7 MB (2026),
+  porque cada registro repete o nome dos campos — acima do limite de 4,5 MB da
+  Vercel, onde o sistema rodava; na VPS o limite não existe, mas a resposta
+  menor segue valendo. A rota manda colunas + linhas (2026: 3,2 MB com os vigentes de outros
+  anos) e a página reconstrói os registros antes do painel. `id` e `detailUrl` não
+  viajam: o `id` vira a chave estável + posição e o link sai de `tceDetailUrl`.
+  Medido em 2026-12-11; se um ano voltar a encostar no limite, o próximo corte é o
+  objeto (~230 caracteres por registro).
+- **Coleta defensiva**: se o portal devolver zero linhas para um recorte que já
+  tem dados, o coletor mantém o que existe; a regravação de um recorte roda numa
+  transação de até 120 s (os ~3,6 mil contratos de um ano estouravam os 5 s
+  padrão do Prisma, e o estouro desfaz a transação inteira).
+
 - **Situação** (`procurementSituation`): licitação pelo `status` do TCE-AC —
   HOMOLOGADA; FRACASSADA/DESERTA; REVOGADA/ANULADA; `phase` CONCLUIDO sem status
   conta como homologada; o resto (aberta, andamento, retificação, impugnação,
@@ -1037,6 +1087,66 @@ testes em `procurement.test.ts`; o componente só filtra e desenha (10.7). A vig
   vez por registro (`WeakMap` em `procurement.ts`) e reaproveitados entre filtros e
   agregações. A busca entra com `useDeferredValue`, então o campo responde na hora e
   o recorte vem logo depois.
+
+### 6.11 Fornecedores (`src/lib/procurement-suppliers.ts`)
+
+Todos os anos coletados de uma vez, agregados no servidor (`/api/suppliers`,
+`src/lib/procurement-store.ts`), com testes em `procurement-suppliers.test.ts`.
+
+- **Identidade**: o portal **não publica CNPJ/CPF** do contratado (conferido na
+  listagem e no detalhe em 2026-12-11). A chave é o nome normalizado
+  (`supplierKey` = `normalizeEntityText`: sem acento, pontuação nem diferença de
+  maiúsculas). Grafias diferentes da mesma empresa ficam separadas; a aba diz
+  isso. Os pagamentos do Portal da Transparência trazem `cpfcnpjcredor`: quando
+  entrarem, a ligação com o fornecedor parte do nome, com conferência dos que não
+  casarem.
+- **Contratos** são os registros do tipo `CONTRATO`, em todos os anos. **Vigentes**:
+  fim da vigência em hoje ou depois, qualquer que seja o ano em que o contrato foi
+  firmado. **Vigência até**: o fim mais distante entre os contratos.
+- **Outras contratações**: inexigibilidade, adesão e equivalente, à parte, porque
+  o contrato pode nascer de uma delas (somar contaria o mesmo gasto duas vezes,
+  como na 6.10). Licitação, credenciamento e fiscais não entram. **Dispensas
+  ficam de fora na prática**: o portal não publica o contratado da dispensa
+  (conferido na listagem e no detalhe em 2026-12-11; nenhuma das 2.514 tem
+  fornecedor). O código as aceita, caso o portal passe a publicar.
+- **Totais contam processos, não vínculos** (`supplierTotals` com os registros):
+  uma adesão com três detentores da ata é uma adesão. Somar os resumos por
+  fornecedor contava 707 processos a mais em 2021–2026 (231 adesões e 38
+  inexigibilidades têm mais de um fornecedor). No recorte de uma busca, o
+  processo entra uma vez e o valor é a parcela dos fornecedores do recorte. O
+  rateio usa os nomes **distintos** depois de normalizados.
+- Linhas repetidas do portal são juntadas antes (`mergeDuplicateProcurementRows`),
+  e o valor de um processo com vários fornecedores é **rateado igualmente**, como
+  no ranking da aba Licitações: o total da aba fecha com a soma dos processos.
+- **Órgãos**: códigos distintos do QDD; registro sem vínculo conta pela entidade
+  do TCE-AC. Os nomes vêm do catálogo mais recente em que o órgão aparece.
+- **Só com contrato** (padrão): esconde quem só tem outras contratações. **Só com
+  contrato vigente**: só quem tem ao menos um contrato vigente no recorte. Os
+  totais da régua seguem a busca e esses filtros; o detalhe de "Fornecedores"
+  mostra o total do recorte.
+- **Recorte por órgão e ano** (`SupplierScope`, `filterSupplierScope`): órgão é o
+  código do QDD ou `__SEM_VINCULO__`; ano é o **ano do registro no portal** (não o
+  da vigência). O recorte vale para régua, panorama e tabela; valor inválido cai em
+  "todos". Dentro do recorte, o fornecedor é reagregado: contagens, vigentes e
+  principal órgão passam a ser só do recorte.
+- **Panorama** (não segue a busca, só o recorte): órgãos pelo valor de contratos
+  (`supplierOrganizations`, recortado só pelo ano, porque é o próprio filtro);
+  contratos por ano (`supplierContractsByYear`, recortado só pelo órgão, porque é
+  a série); vencimento dos vigentes nos próximos 12 meses, com o mês corrente e
+  uma coluna "depois" para o total fechar com os vigentes
+  (`supplierExpirySchedule`); 10 maiores fornecedores e **concentração** (parcela
+  dos 10 maiores no valor contratado, `supplierConcentration`). Contratos com
+  vários fornecedores contam o valor inteiro no órgão, no ano e no vencimento.
+- **Principal órgão**: o de mais valor (contratos + outras contratações, pela
+  parcela do rateio) com o fornecedor, e a parcela dele.
+- **Perfil** (`supplierProfile`, no detalhe): sempre **todos os anos e órgãos**,
+  mesmo com recorte, porque mostra a relação inteira do fornecedor com o Estado.
+  Valor por órgão e por ano pela parcela do rateio; média por contrato.
+- **Cache**: a rota relê o banco só quando a coleta muda (última `collectedAt` +
+  contagem de linhas) e guarda o resumo do dia na memória do processo do
+  servidor (a VPS o mantém de pé; um reinício só faz a primeira consulta reler). A leitura
+  inteira é de ~28 mil linhas. Cada recorte (órgão × ano) é reagregado na
+  primeira vez (~0,25 s) e guardado no mesmo cache, até 48 recortes por dia.
 
 ## 7. Componentes do módulo
 
@@ -1376,8 +1486,17 @@ estado vazio com o texto da falha), `pagePadding` e `defaultYear`.
 
 `memo`, `forceMount`. Recebe `data` (`ProcurementDto` da rota `/api/procurements`;
 `undefined` carregando → `Skeleton`; zero registros → estado vazio com o comando de
-coleta), `error`, `actions` e `organizations` (orçamento e nomes do QDD),
-`pagePadding` e `onOpenBudgetOrganization` (abre a visão `Órgão`). Reestruturada
+coleta), `error`, `actions` e `organizations` (orçamento e nomes do QDD do
+cabeçalho), `budgetYear` (exercício do cabeçalho), `selectedYear`/`onYearChange`
+(ano da aba), `pagePadding` e `onOpenBudgetOrganization` (abre a visão `Órgão`).
+
+- **Seletor de ano próprio** (desde 2026-12-11, a pedido do dono do produto:
+  "desvincular as licitações e contratos do exercício"): "Ano das licitações", com
+  todos os anos coletados (`availableYears`), no mesmo `YearSelector` da aba
+  Receitas. Começa no ano corrente; trocar o exercício do cabeçalho não mexe nele.
+  Trocar o ano é uma consulta (R2, exceção registrada): o ano anterior segue na
+  tela com "Carregando AAAA…" até a resposta chegar, e os filtros da aba limpam.
+  Em ano sem QDD aparece a nota do catálogo aproximado (6.10). Reestruturada
 em 2026-12-09, a pedido do dono do produto, para mostrar os dados por órgão, com
 indicadores e filtros:
 
@@ -1424,6 +1543,42 @@ indicadores e filtros:
 - **Processos detalhados**: ordenação (maior valor, mais recente, órgão), situação
   de cada registro, 25 por página e exportação CSV do recorte (com a coluna
   Situação). As entidades sem vínculo com o QDD ficam listadas no rodapé.
+
+### 7.10 `SupplierPanel` (`supplier-panel.tsx`)
+
+`memo`, `forceMount`, montado só para a SEPLAN. Recebe `active` (a aba está
+aberta) e `pagePadding`; busca os próprios dados, porque cada busca, ordenação ou
+página é uma consulta (R2, exceção registrada). A primeira consulta só sai quando a
+aba é aberta pela primeira vez.
+
+- **Linha de filtros**: busca pelo nome (consulta 350 ms depois da última tecla),
+  órgão (todos os que têm contrato no ano escolhido, mais "Sem vínculo no QDD"),
+  ano do registro, ordenação (valor contratado, contratos vigentes, nº de
+  contratos, outras contratações, nome), "Só com contrato" e "Só com contrato
+  vigente" (`role="checkbox"`, que a navegação por setas ignora) e "Limpar
+  recorte". À direita, os anos cobertos e a data da coleta.
+- **Régua** (`.orcamento-kpis` com 5 colunas a partir de 1360px, `KpiCell` da aba
+  Licitações): Fornecedores · Contratado · Contratos vigentes · Concentração ·
+  Outras contratações. Fórmulas na 6.11 e nas dicas.
+- **Panorama** (grade de duas colunas a partir de 1180px, `VizBlock`): Maiores
+  fornecedores (`HorizontalBarList`) · Órgãos que mais contratam (lista própria,
+  10 primeiros com "Mostrar todos"; clicar recorta a aba pelo órgão e clicar de
+  novo desfaz) · Contratado por ano (colunas; clicar recorta pelo ano) ·
+  Vencimento dos contratos vigentes (12 meses + "depois" em cinza). As colunas
+  são um `ColumnChart` local, no estilo das colunas mensais da aba Licitações.
+- **Fornecedores e contratos**: tabela paginada (50 por página) com principal
+  órgão (e a parcela dele quando há mais de um), contratos, valor contratado,
+  vigentes, vigência até, outras contratações (dica com a contagem por tipo),
+  órgãos e anos. Clicar abre, abaixo da linha, o **perfil** do fornecedor
+  (`/api/suppliers/detail`, todos os anos e órgãos): números (contratado, vigente
+  hoje, média por contrato, principal órgão, outras contratações), órgãos
+  contratantes (até 8 barras) e valor por ano; embaixo, os registros: contratos
+  primeiro, do início mais recente ao mais antigo, com órgão, objeto, vigência,
+  situação, valor (a parcela do rateio, com o valor do processo embaixo quando há
+  mais de um fornecedor) e link para o TCE-AC; exporta CSV com a chave do portal
+  (`externalId`).
+- A aba é a base para os pagamentos por fornecedor, que o dono do produto vai
+  trazer depois.
 
 ## 8. Coleta da folha — job
 
@@ -1614,6 +1769,17 @@ lê o `.env.local`):
     receita não depende de haver QDD do ano, então não usa o seletor de
     exercício do cabeçalho.
 
+29. **Licitações e Fornecedores não seguem o exercício** (2026-12-11). Pedido do
+    dono do produto: "desvincular as licitações e contratos do exercício
+    financeiro, no sentido de já ter todos os contratos". Um contrato não pertence
+    a um exercício — é firmado num ano e vige por vários —, e o portal os publica
+    por ano do processo, haja ou não QDD daquele ano. Por isso a coleta vai de 2021
+    ao ano corrente sem olhar `BudgetImport`, a aba Licitações tem seletor de ano
+    próprio (como a Receitas, item 28) e a aba Fornecedores junta todos os anos.
+    Os dois são exceções de volume à R2: carregar tudo de uma vez não cabe numa
+    resposta. Não "consertar" voltando a carga para dentro de `load()` nem
+    amarrando o ano da aba ao seletor do cabeçalho.
+
 ## 10. Proibições explícitas
 
 Violação de qualquer item é motivo para rejeitar a mudança:
@@ -1775,10 +1941,14 @@ atualizar este documento.
 | `src/lib/revenue.ts` | classificação da receita por tributo, agregação mensal e resumo (puro; usado pela rota e pelo job) |
 | `scripts/collect-revenue.mjs` | job semanal: portal → `RevenueMonth` |
 | `src/components/domain/revenue-panel.tsx` | aba Receitas |
-| `src/lib/procurement.ts` | parser do TCE-AC, vínculo com órgãos/unidades do QDD e agregações puras |
-| `scripts/collect-procurements.mjs` | coleta dos 8 tipos do TCE-AC → `ProcurementRecord` |
-| `src/app/api/procurements/route.ts` | leitura das licitações/contratos do exercício (`SEPLAN_ADMIN`) |
-| `src/components/domain/procurement-panel.tsx` | aba Licitações (filtros, régua, visão por órgão, gráficos e listagem; seção 7.9) |
+| `src/lib/procurement.ts` | parser do TCE-AC, vínculo com órgãos/unidades do QDD (`nearestCatalogYear`) e agregações puras |
+| `scripts/collect-procurements.mjs` | coleta dos 8 tipos do TCE-AC → `ProcurementRecord`, de 2021 ao ano corrente (`--ano`, `--desde`, `--dry-run`) |
+| `src/app/api/procurements/route.ts` | leitura das licitações/contratos de um ano da aba (`?ano=`, `SEPLAN_ADMIN`) |
+| `src/components/domain/procurement-panel.tsx` | aba Licitações (seletor de ano, filtros, régua, visão por órgão, gráficos e listagem; seção 7.9) |
+| `src/lib/procurement-suppliers.ts` | agregação por fornecedor em todos os anos, busca/ordem/página e DTOs (puro; seção 6.11) |
+| `src/lib/procurement-store.ts` | leitura de todos os anos com cache por coleta (server-only) |
+| `src/app/api/suppliers/route.ts` + `src/app/api/suppliers/detail/route.ts` | lista paginada de fornecedores e registros de um fornecedor (`SEPLAN_ADMIN`) |
+| `src/components/domain/supplier-panel.tsx` | aba Fornecedores (seção 7.10) |
 | `src/components/domain/overview-scheduled-actions-panel.tsx` | aba Ações (variant execution) |
 | `src/lib/payroll-scope.ts` | escopo QDD × portal, vínculos |
 | `src/lib/payroll-portal.ts` | coleta server-only |

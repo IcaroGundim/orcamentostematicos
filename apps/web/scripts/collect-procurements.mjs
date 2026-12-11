@@ -8,10 +8,14 @@
 //   npm run collect:procurements
 //   npm run collect:procurements -- --ano=2025-2026
 //   npm run collect:procurements -- --ano=2026 --tipo=LICITACAO
+//   npm run collect:procurements -- --desde=2023          (de 2023 até o ano corrente)
 //   npm run collect:procurements -- --inspect-keys   (imprime as chaves cruas de cada aba)
 //
-// Sem `--ano`, coleta todos os exercícios com QDD vigente (`BudgetImport`).
-// É idempotente: recoletar um (exercício, tipo) substitui as linhas daquele recorte.
+// Sem `--ano`, coleta de PROCUREMENT_FIRST_YEAR (2021) até o ano corrente, haja ou
+// não QDD do ano: licitações e contratos não dependem do exercício financeiro.
+// O vínculo com órgãos/unidades usa o catálogo do próprio ano ou, sem ele, o do ano
+// mais próximo que tenha (`nearestCatalogYear`) — aproximação para 2021–2023.
+// É idempotente: recoletar um (ano, tipo) substitui as linhas daquele recorte.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,10 +23,12 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { config } from 'dotenv';
 import {
+  PROCUREMENT_FIRST_YEAR,
   PROCUREMENT_TYPES,
   PROCUREMENT_TYPE_META,
   buildEntityMatcher,
   extractEmbeddedDataArray,
+  nearestCatalogYear,
   normalizeRawTceRow,
   tceListUrl,
 } from '../src/lib/procurement.ts';
@@ -55,7 +61,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function anosPedidos() {
   const valor = arg('ano');
-  if (valor == null) return null;
+  const desde = arg('desde');
+  if (valor == null) {
+    const anoCorrente = new Date().getFullYear();
+    const inicio = desde == null ? PROCUREMENT_FIRST_YEAR : Number(desde);
+    if (!Number.isInteger(inicio) || inicio < 2012 || inicio > anoCorrente) {
+      console.error(`Use --desde=AAAA (entre 2012 e ${anoCorrente}).`);
+      process.exit(1);
+    }
+    return Array.from({ length: anoCorrente - inicio + 1 }, (_, i) => inicio + i);
+  }
   const [inicio, fim = inicio] = valor.split('-').map(Number);
   if (!Number.isInteger(inicio) || !Number.isInteger(fim) || inicio < 2012 || fim < inicio || fim > 2100) {
     console.error('Use --ano=AAAA ou --ano=AAAA-AAAA.');
@@ -104,40 +119,38 @@ const brl = (n) =>
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DATABASE_URL }) });
 
 try {
-  let anos = anosPedidos();
-  if (!anos) {
-    const imports = await prisma.budgetImport.findMany({
-      select: { year: true },
-      orderBy: { year: 'asc' },
-    });
-    anos = imports.map((i) => i.year);
-    if (anos.length === 0) {
-      console.error('Nenhum exercício encontrado em BudgetImport. Informe --ano=AAAA.');
-      process.exit(1);
-    }
-  }
+  const anos = anosPedidos();
+  const anosComCatalogo = (
+    await prisma.exerciseOrganization.findMany({ distinct: ['year'], select: { year: true } })
+  ).map((r) => r.year);
 
   const tipos = tiposPedidos();
   console.log(
-    `Coleta de licitações TCE-AC | exercícios: ${anos.join(', ')} | tipos: ${tipos.length}${DRY_RUN ? ' (dry-run)' : ''}`,
+    `Coleta de licitações TCE-AC | anos: ${anos.join(', ')} | tipos: ${tipos.length}${DRY_RUN ? ' (dry-run)' : ''}`,
   );
 
   for (const ano of anos) {
-    console.log(`\n══ Exercício ${ano} ════════════════════════════════════════`);
+    console.log(`\n══ Ano ${ano} ════════════════════════════════════════════`);
 
-    const [orgs, units] = await Promise.all([
-      prisma.exerciseOrganization.findMany({
-        where: { year: ano, active: true },
-        select: { code: true, name: true },
-      }),
-      prisma.exerciseUnit.findMany({
-        where: { year: ano, active: true },
-        select: { organizationCode: true, code: true, name: true, relocated: true },
-      }),
-    ]);
+    const anoCatalogo = nearestCatalogYear(ano, anosComCatalogo);
+    const [orgs, units] =
+      anoCatalogo == null
+        ? [[], []]
+        : await Promise.all([
+            prisma.exerciseOrganization.findMany({
+              where: { year: anoCatalogo, active: true },
+              select: { code: true, name: true },
+            }),
+            prisma.exerciseUnit.findMany({
+              where: { year: anoCatalogo, active: true },
+              select: { organizationCode: true, code: true, name: true, relocated: true },
+            }),
+          ]);
 
     const matchEntity = buildEntityMatcher(orgs, units);
-    console.log(`  Catálogo do exercício ${ano}: ${orgs.length} órgãos, ${units.length} unidades.`);
+    const origem =
+      anoCatalogo === ano ? `do próprio ano` : anoCatalogo == null ? 'inexistente' : `de ${anoCatalogo} (ano sem QDD; aproximação)`;
+    console.log(`  Catálogo ${origem}: ${orgs.length} órgãos, ${units.length} unidades.`);
 
     const unmatchedByEntity = new Map();
     let totalYearRows = 0;
@@ -180,14 +193,22 @@ try {
         `  • ${meta.label.padEnd(24)} ${String(parsed.length).padStart(5)} reg. | vinculados: ${String(matched).padStart(5)} | valor: ${brl(sumEstimated)}`,
       );
 
-      if (!DRY_RUN) {
+      // Portal fora do ar ou página mudada devolve zero linhas: não apagar o que já
+      // existe por causa disso. Um recorte que de fato zerou fica como estava.
+      const existentes =
+        parsed.length === 0 ? await prisma.procurementRecord.count({ where: { year: ano, type: tipo } }) : 0;
+      if (existentes > 0) {
+        console.log(`    ⚠ portal devolveu 0 registros; mantidos os ${existentes} já gravados.`);
+      } else if (!DRY_RUN) {
         await prisma.$transaction(async (tx) => {
           await tx.procurementRecord.deleteMany({ where: { year: ano, type: tipo } });
           for (let i = 0; i < parsed.length; i += BATCH_SIZE) {
             const batch = parsed.slice(i, i + BATCH_SIZE);
             await tx.procurementRecord.createMany({ data: batch });
           }
-        });
+          // ~3,6 mil contratos por ano levam mais que os 5 s padrão do Prisma; estourar
+          // o prazo desfaz a transação inteira (o recorte antigo fica como estava).
+        }, { timeout: 120_000, maxWait: 15_000 });
       }
 
       await sleep(REQUEST_DELAY_MS);
@@ -196,7 +217,7 @@ try {
     const pct = totalYearRows > 0 ? ((totalYearMatched / totalYearRows) * 100).toFixed(1) : '100.0';
     console.log(`  Total ${ano}: ${totalYearRows} registros (${totalYearMatched} vinculados — ${pct}%).`);
     if (unmatchedByEntity.size > 0) {
-      console.log(`  Entidades sem vínculo no QDD ${ano}:`);
+      console.log(`  Entidades sem vínculo no catálogo ${anoCatalogo ?? '—'}:`);
       for (const [ent, count] of [...unmatchedByEntity.entries()].sort((a, b) => b[1] - a[1])) {
         console.log(`    - [${count}] ${ent}`);
       }

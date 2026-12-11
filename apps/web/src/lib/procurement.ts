@@ -105,6 +105,34 @@ export const PROCUREMENT_TYPE_META: Record<ProcurementType, ProcurementTypeMeta>
   },
 };
 
+/**
+ * Primeiro ano coletado do Portal das Licitações. A coleta não depende de haver
+ * QDD do ano: vai de 2021 até o ano corrente (decisão do dono do produto em
+ * 2026-12-11; o portal tem registros desde 2012).
+ */
+export const PROCUREMENT_FIRST_YEAR = 2021;
+
+/**
+ * Ano do catálogo de órgãos (`ExerciseOrganization`/`ExerciseUnit`) usado para
+ * vincular os registros de `target`: o próprio ano, se tiver catálogo; senão o ano
+ * mais próximo que tenha (no empate, o mais recente). Anos sem QDD carregado, como
+ * 2021–2023, ficam assim vinculados ao catálogo de 2024 — uma aproximação, porque a
+ * estrutura de governo muda entre exercícios. `null` sem nenhum catálogo.
+ */
+export function nearestCatalogYear(target: number, catalogYears: readonly number[]): number | null {
+  let best: number | null = null;
+  for (const year of catalogYears) {
+    if (best === null) {
+      best = year;
+      continue;
+    }
+    const distance = Math.abs(year - target);
+    const bestDistance = Math.abs(best - target);
+    if (distance < bestDistance || (distance === bestDistance && year > best)) best = year;
+  }
+  return best;
+}
+
 export function tceListUrl(type: ProcurementType, year: number): string {
   const meta = PROCUREMENT_TYPE_META[type];
   return `${TCE_AC_BASE_URL}/${meta.path}?COR_GRID=${TCE_AC_COR_GRID}&ANO=${year}`;
@@ -833,6 +861,116 @@ export interface ProcurementDto {
   byType: ProcurementTypeSummary[];
   byOrganization: ProcurementOrgSummary[];
   records: ProcurementRecordDto[];
+  /** Anos coletados, do mais recente ao mais antigo (preenchido pela rota). */
+  availableYears?: number[];
+  /**
+   * Ano do catálogo de órgãos usado nos nomes (`nearestCatalogYear`): difere de
+   * `year` quando o ano não tem QDD carregado. `null` sem catálogo nenhum.
+   */
+  catalogYear?: number | null;
+  /**
+   * Contratos **de outros anos** ainda vigentes hoje (fim da vigência ≥ hoje). Entram
+   * no alerta de vencimento da aba, que é sobre hoje e não sobre o ano escolhido.
+   */
+  activeContractsOtherYears?: ProcurementRecordDto[];
+}
+
+// ── Transporte compacto (rota → página) ──────────────────────────────────────
+//
+// Um ano inteiro em JSON comum chega a 5,7 MB (2026), porque cada registro repete
+// o nome dos 19 campos. A rota manda colunas + linhas (2026: 3,2 MB) e a página
+// reconstrói os registros; o painel não percebe. Nasceu para caber no limite de
+// 4,5 MB da Vercel; na VPS do Estado o limite não existe, mas a resposta menor
+// continua valendo na rede do Estado. `id` e `detailUrl` não viajam: o `id` do banco muda a cada coleta e o
+// link sai de `tceDetailUrl`.
+
+export const PROCUREMENT_WIRE_COLUMNS = [
+  'year',
+  'type',
+  'externalId',
+  'number',
+  'processNumber',
+  'entityName',
+  'organizationCode',
+  'unitCode',
+  'modality',
+  'object',
+  'supplier',
+  'suppliers',
+  'phase',
+  'status',
+  'estimatedValue',
+  'adjudicatedValue',
+  'startDate',
+  'endDate',
+] as const satisfies readonly (keyof ProcurementRecordDto)[];
+
+export interface ProcurementWireRecords {
+  columns: readonly string[];
+  rows: unknown[][];
+}
+
+export type ProcurementWireDto = Omit<ProcurementDto, 'records' | 'activeContractsOtherYears'> & {
+  records: ProcurementWireRecords;
+  activeContractsOtherYears: ProcurementWireRecords;
+};
+
+export function encodeProcurementRecords(records: readonly ProcurementRecordDto[]): ProcurementWireRecords {
+  return {
+    columns: PROCUREMENT_WIRE_COLUMNS,
+    rows: records.map((rec) => PROCUREMENT_WIRE_COLUMNS.map((column) => rec[column] ?? null)),
+  };
+}
+
+/**
+ * Reconstrói os registros. O `id` vira a chave estável do portal (tipo, ano,
+ * `externalId` ou número) mais a posição, para ser único mesmo entre designações de
+ * fiscal que compartilham o contrato.
+ */
+export function decodeProcurementRecords(wire: ProcurementWireRecords): ProcurementRecordDto[] {
+  const index = new Map(wire.columns.map((column, i) => [column, i]));
+  const get = (row: unknown[], column: (typeof PROCUREMENT_WIRE_COLUMNS)[number]) => {
+    const i = index.get(column);
+    return i === undefined ? null : (row[i] ?? null);
+  };
+  return wire.rows.map((row, position) => {
+    const type = get(row, 'type') as ProcurementType;
+    const year = Number(get(row, 'year'));
+    const externalId = get(row, 'externalId') as string | null;
+    const number = (get(row, 'number') as string | null) ?? 'S/N';
+    const suppliers = get(row, 'suppliers') as string[] | null;
+    return {
+      id: `${type}|${year}|${externalId ?? number}|${position}`,
+      year,
+      type,
+      externalId,
+      number,
+      processNumber: get(row, 'processNumber') as string | null,
+      entityName: (get(row, 'entityName') as string | null) ?? 'ENTIDADE NÃO INFORMADA',
+      organizationCode: get(row, 'organizationCode') as string | null,
+      unitCode: get(row, 'unitCode') as string | null,
+      modality: get(row, 'modality') as string | null,
+      object: get(row, 'object') as string | null,
+      supplier: get(row, 'supplier') as string | null,
+      ...(suppliers ? { suppliers } : {}),
+      phase: get(row, 'phase') as string | null,
+      status: get(row, 'status') as string | null,
+      estimatedValue: Number(get(row, 'estimatedValue') ?? 0),
+      adjudicatedValue: Number(get(row, 'adjudicatedValue') ?? 0),
+      startDate: get(row, 'startDate') as string | null,
+      endDate: get(row, 'endDate') as string | null,
+      detailUrl: tceDetailUrl(type, year, externalId),
+    };
+  });
+}
+
+/** Decodifica a resposta da rota `/api/procurements` para o formato do painel. */
+export function decodeProcurementDto(wire: ProcurementWireDto): ProcurementDto {
+  return {
+    ...wire,
+    records: decodeProcurementRecords(wire.records),
+    activeContractsOtherYears: decodeProcurementRecords(wire.activeContractsOtherYears),
+  };
 }
 
 export function summarizeProcurements(
