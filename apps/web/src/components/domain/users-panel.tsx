@@ -52,6 +52,7 @@ import type {
 const roleLabels: Record<UserRole, string> = {
   SEPLAN_ADMIN: 'SEPLAN (Admin)',
   SECRETARIA_REPRESENTANTE: 'Representante',
+  ORCAMENTO_VISUALIZADOR: 'Execução (Consulta)',
 };
 
 const actionLabels: Record<string, string> = {
@@ -324,6 +325,7 @@ export function UsersPanel({ organizations }: Props) {
               <SelectItem value="ALL">Todos os papéis</SelectItem>
               <SelectItem value="SEPLAN_ADMIN">{roleLabels.SEPLAN_ADMIN}</SelectItem>
               <SelectItem value="SECRETARIA_REPRESENTANTE">{roleLabels.SECRETARIA_REPRESENTANTE}</SelectItem>
+              <SelectItem value="ORCAMENTO_VISUALIZADOR">{roleLabels.ORCAMENTO_VISUALIZADOR}</SelectItem>
             </SelectContent>
           </Select>
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>

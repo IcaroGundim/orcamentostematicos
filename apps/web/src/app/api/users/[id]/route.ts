@@ -1,10 +1,8 @@
 import { NextRequest } from 'next/server';
 import { badRequest, conflict, forbidden, getAuthUser, notFound, ok, unauthorized } from '@/lib/auth-server';
+import { ASSIGNABLE_ROLES } from '@/lib/roles';
 import { prisma } from '@/lib/prisma';
 import { logUserActivity } from '@/lib/user-activity';
-import type { UserRole } from '@/types/domain';
-
-const VALID_ROLES: UserRole[] = ['SEPLAN_ADMIN', 'SECRETARIA_REPRESENTANTE'];
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getAuthUser(req);
@@ -14,7 +12,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
 
-  if (body.role !== undefined && !VALID_ROLES.includes(body.role)) {
+  if (body.role !== undefined && !ASSIGNABLE_ROLES.includes(body.role)) {
     return badRequest('role inválido.');
   }
 

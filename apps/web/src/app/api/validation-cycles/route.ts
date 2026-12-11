@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
-import { getAuthUser, ok, unauthorized, forbidden } from '@/lib/auth-server';
+import { getAuthUser, ok, requireRoles, unauthorized, forbidden } from '@/lib/auth-server';
+import { CURATION_ROLES } from '@/lib/roles';
 import { resolveRequestYear } from '@/lib/exercise-request';
 import { prisma } from '@/lib/prisma';
 import { mapCycle } from '@/lib/store';
@@ -9,6 +10,8 @@ const VALIDATION_STATUSES = ['RASCUNHO', 'ENVIADO', 'DEVOLVIDO', 'APROVADO'] as 
 export async function GET(req: NextRequest) {
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
+  const denied = requireRoles(user, ...CURATION_ROLES);
+  if (denied) return denied;
   const exercise = await resolveRequestYear(req, user);
   if (exercise.response) return exercise.response;
 

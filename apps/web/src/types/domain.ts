@@ -1,4 +1,4 @@
-export type UserRole = 'SEPLAN_ADMIN' | 'SECRETARIA_REPRESENTANTE';
+export type UserRole = 'SEPLAN_ADMIN' | 'SECRETARIA_REPRESENTANTE' | 'ORCAMENTO_VISUALIZADOR';
 export type ThemeBudget = 'OCAD' | 'OSG' | 'CLIMATICO';
 export type ValidationStatus = 'RASCUNHO' | 'ENVIADO' | 'DEVOLVIDO' | 'APROVADO';
 export type QddPeriodType = 'MES_ISOLADO' | 'ACUMULADO_ANUAL';

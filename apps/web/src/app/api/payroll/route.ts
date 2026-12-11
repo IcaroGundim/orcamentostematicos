@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { forbidden, getAuthUser, ok, unauthorized } from '@/lib/auth-server';
 import { prisma } from '@/lib/prisma';
+import { hasGlobalExecutionScope } from '@/lib/roles';
 
 /**
  * GET /api/payroll
@@ -11,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 export async function GET(req: NextRequest) {
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
-  if (user.role !== 'SEPLAN_ADMIN') return forbidden();
+  if (!hasGlobalExecutionScope(user)) return forbidden();
 
   const snapshot = await prisma.payrollSnapshot.findFirst({
     orderBy: [{ year: 'desc' }, { month: 'desc' }],

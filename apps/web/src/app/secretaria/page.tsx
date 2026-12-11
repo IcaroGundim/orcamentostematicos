@@ -53,6 +53,7 @@ import { SecretariaBulkActions } from '@/components/domain/secretaria-bulk-actio
 import { SecretariaOnboardingSlides } from '@/components/domain/secretaria-onboarding-slides';
 import { ValidationForm } from '@/components/domain/validation-form';
 import { api, clearStoredSession, formatMoney, getStoredSession, LEGISLATION_LINKS, themeLabels } from '@/lib/api';
+import { homeRouteForRole } from '@/lib/roles';
 import {
   isWeightingFactorLocked,
   lockedWeightingFactorLabel,
@@ -160,7 +161,7 @@ export default function SecretariaPage() {
       effectiveRole = 'SECRETARIA_REPRESENTANTE';
       setPreviewRole(effectiveRole);
     } else if (session.user.role !== 'SECRETARIA_REPRESENTANTE') {
-      router.push('/seplan');
+      router.push(homeRouteForRole(session.user.role));
       return;
     }
 

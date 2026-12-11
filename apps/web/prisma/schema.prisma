@@ -9,6 +9,8 @@ datasource db {
 enum UserRole {
   SEPLAN_ADMIN
   SECRETARIA_REPRESENTANTE
+  /// Só abre /orcamento: vê a execução do estado inteiro, sem curadoria nem validações.
+  ORCAMENTO_VISUALIZADOR
 }
 
 enum ThemeBudget {

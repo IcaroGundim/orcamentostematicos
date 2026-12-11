@@ -40,6 +40,7 @@ import {
 import { ExerciseSelect } from '@/components/domain/exercise-select';
 import { BudgetAssistantWidget } from '@/components/domain/budget-assistant-widget';
 import { BudgetAssistantSettingsDialog } from '@/components/domain/budget-assistant-settings-dialog';
+import { homeRouteForRole } from '@/lib/roles';
 import { OverviewScheduledActionsPanel } from '@/components/domain/overview-scheduled-actions-panel';
 import { SearchableCombobox } from '@/components/domain/searchable-combobox';
 import { Button } from '@/components/ui/button';
@@ -140,6 +141,14 @@ const gridClass = 'grid grid-cols-1 gap-x-10 gap-y-8 px-6 pb-10 pt-8 xl:px-10 mi
 const pagePadding = 'px-6 xl:px-10';
 
 /** "Ações, Gráficos, Créditos adicionais, Órgão, Folha de pagamento e Receitas" — derivado para não desatualizar o rótulo. */
+/**
+ * Receitas e Licitações têm API restrita à SEPLAN: para o visualizador de orçamento
+ * as abas somem, em vez de abrirem com erro de permissão.
+ */
+const VIEWER_CONTENT_VIEWS = CONTENT_VIEWS.filter(
+  (item) => item.id !== 'revenue' && item.id !== 'procurement',
+);
+
 const CONTENT_VIEWS_LABEL = new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(
   CONTENT_VIEWS.map((item) => item.label),
 );
@@ -517,8 +526,10 @@ function OrcamentoPageContent() {
       router.push('/login');
       return;
     }
-    if (stored.user.role !== 'SEPLAN_ADMIN') {
-      router.push('/secretaria');
+    // O visualizador de orçamento entra aqui e em mais lugar nenhum: é o único
+    // papel cuja tela inicial é esta. Os demais voltam para a sua própria.
+    if (stored.user.role !== 'SEPLAN_ADMIN' && stored.user.role !== 'ORCAMENTO_VISUALIZADOR') {
+      router.push(homeRouteForRole(stored.user.role));
       return;
     }
     setSession(stored);
@@ -548,6 +559,9 @@ function OrcamentoPageContent() {
     [setYear],
   );
 
+  const isSeplan = session?.user.role === 'SEPLAN_ADMIN';
+  const contentViews = isSeplan ? CONTENT_VIEWS : VIEWER_CONTENT_VIEWS;
+
   // Replica a transição lateral de "Informações Gerais". Campos e controles de
   // seleção preservam as setas para sua própria navegação.
   useEffect(() => {
@@ -570,17 +584,17 @@ function OrcamentoPageContent() {
         return;
       }
       setContentView((current) => {
-        const index = CONTENT_VIEWS.findIndex((item) => item.id === current);
+        const index = contentViews.findIndex((item) => item.id === current);
         const nextIndex =
           event.key === 'ArrowLeft'
             ? Math.max(0, index - 1)
-            : Math.min(CONTENT_VIEWS.length - 1, index + 1);
-        return CONTENT_VIEWS[nextIndex]?.id ?? current;
+            : Math.min(contentViews.length - 1, index + 1);
+        return contentViews[nextIndex]?.id ?? current;
       });
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [contentViews]);
 
   function signOut() {
     if (isSigningOut) return;
@@ -1203,15 +1217,17 @@ function OrcamentoPageContent() {
           <img src="/logo.svg" alt="SEPLAN" className="hidden h-7 w-auto shrink-0 sm:block" />
           <span className="truncate text-base font-semibold">Execução orçamentária</span>
           {/* Rota de fuga do módulo: no cabeçalho, porque ele existe em todas as abas. */}
-          <button
-            type="button"
-            onClick={() => router.push('/seplan')}
-            className="inline-flex shrink-0 items-center gap-1.5 text-[13.5px] text-marca-contraste/80 hover:text-marca-contraste focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca-contraste"
-            title="Voltar a Orçamentos Temáticos"
-          >
-            <ArrowLeftIcon className="size-4" aria-hidden />
-            <span className="hidden md:inline">Orçamentos Temáticos</span>
-          </button>
+          {isSeplan ? (
+            <button
+              type="button"
+              onClick={() => router.push('/seplan')}
+              className="inline-flex shrink-0 items-center gap-1.5 text-[13.5px] text-marca-contraste/80 hover:text-marca-contraste focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca-contraste"
+              title="Voltar a Orçamentos Temáticos"
+            >
+              <ArrowLeftIcon className="size-4" aria-hidden />
+              <span className="hidden md:inline">Orçamentos Temáticos</span>
+            </button>
+          ) : null}
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <div className="mr-2">
               <ExerciseSelect
@@ -1230,16 +1246,18 @@ function OrcamentoPageContent() {
               <RefreshCwIcon data-icon="inline-start" className={cn(isLoading && 'animate-spin')} />
               <span className="hidden lg:inline">Atualizar</span>
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="rounded-none text-marca-contraste shadow-none hover:bg-marca-hover hover:text-marca-contraste"
-              onClick={() => setSettingsOpen(true)}
-              title="Configurações"
-              aria-label="Configurações"
-            >
-              <SettingsIcon />
-            </Button>
+            {isSeplan ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="rounded-none text-marca-contraste shadow-none hover:bg-marca-hover hover:text-marca-contraste"
+                onClick={() => setSettingsOpen(true)}
+                title="Configurações"
+                aria-label="Configurações"
+              >
+                <SettingsIcon />
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               className="rounded-none text-marca-contraste shadow-none hover:bg-marca-hover hover:text-marca-contraste"
@@ -1271,7 +1289,7 @@ function OrcamentoPageContent() {
         */}
         <div className="-mb-px flex min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div role="tablist" aria-label="Visualizações da execução" className="flex shrink-0 gap-8">
-            {CONTENT_VIEWS.map((item) => {
+            {contentViews.map((item) => {
               const active = contentView === item.id;
               return (
                 <button
@@ -1514,8 +1532,12 @@ function OrcamentoPageContent() {
           </Tabs>
         )}
       </main>
-      <BudgetAssistantWidget year={isLoading ? (year ?? loadedYear) : (loadedYear ?? year)} />
-      <BudgetAssistantSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      {isSeplan ? (
+        <>
+          <BudgetAssistantWidget year={isLoading ? (year ?? loadedYear) : (loadedYear ?? year)} />
+          <BudgetAssistantSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+        </>
+      ) : null}
     </div>
   );
 }

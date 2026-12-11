@@ -94,6 +94,7 @@ import { FunctionalClassificationFilters } from '@/components/domain/functional-
 import { FunctionalProgramLine } from '@/components/domain/functional-program-line';
 import { AdminDeliveryWorkspace } from '@/components/domain/admin-delivery-workspace';
 import { api, classificationLabels, clearStoredSession, formatMoney, getStoredSession, LEGISLATION_LINKS, themeLabels, type Session } from '@/lib/api';
+import { homeRouteForRole } from '@/lib/roles';
 import { exerciseQuery, useExercise } from '@/lib/use-exercise';
 import { assessQddFreshness } from '@/lib/qdd-freshness';
 import { ExerciseSelect } from '@/components/domain/exercise-select';
@@ -593,8 +594,10 @@ function SeplanPageContent() {
       router.push('/login');
       return;
     }
-    if (session.user.role === 'SECRETARIA_REPRESENTANTE') {
-      router.push('/secretaria');
+    // Allowlist, não denylist: com três papéis, "quem não é representante entra"
+    // deixaria o visualizador de orçamento entrar na curadoria inteira.
+    if (session.user.role !== 'SEPLAN_ADMIN') {
+      router.push(homeRouteForRole(session.user.role));
       return;
     }
     setSession(session);

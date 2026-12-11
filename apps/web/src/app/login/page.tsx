@@ -35,6 +35,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { api, setStoredSession, type Session } from '@/lib/api';
+import { homeRouteForRole } from '@/lib/roles';
 import { hasQuickAccessEntry, recordSuccessfulLogin } from '@/lib/local-quick-access';
 import type { User } from '@/types/domain';
 
@@ -175,7 +176,7 @@ function LoginView({ onForgot }: { onForgot: () => void }) {
         body: JSON.stringify({ identifier, password }),
       });
       setStoredSession(session);
-      const redirectTo = session.user.role === 'SEPLAN_ADMIN' ? '/seplan' : '/secretaria';
+      const redirectTo = homeRouteForRole(session.user.role);
 
       if (options?.fromQuickAccess || hasQuickAccessEntry(identifier)) {
         recordSuccessfulLogin({ identifier, password, user: session.user });

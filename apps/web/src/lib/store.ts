@@ -6,6 +6,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { listGovernmentStructure } from './government-structure';
 import { prisma } from './prisma';
+import { hasGlobalExecutionScope } from './roles';
 import { buildVerifiedDeliveryExecutedMap, thematicBudgetContribution } from './classification-rules';
 import { planQddReplacement } from './qdd-replacement';
 
@@ -293,9 +294,10 @@ export async function listActions(user: ScopedUser, filters: {
   unitCode?: string;
 }) {
   // `year` SELECIONA o import do exercício — não é um filtro aplicado dentro dele.
+  const global = hasGlobalExecutionScope(user);
   const [vigenteId, scope] = await Promise.all([
     getVigenteImportId(filters.year),
-    scopeWhere(user, filters.year),
+    global ? Promise.resolve({}) : scopeWhere(user, filters.year),
   ]);
   if (!vigenteId) return [];
 
@@ -305,7 +307,9 @@ export async function listActions(user: ScopedUser, filters: {
     ...scope,
   };
 
-  if (user.role === 'SEPLAN_ADMIN') {
+  // Quem já é limitado pelo escopo não filtra por órgão/unidade: o filtro
+  // sobreporia o recorte e deixaria a tela pedir algo fora do próprio escopo.
+  if (global) {
     if (filters.organizationCode) where['organizationCode'] = filters.organizationCode;
     if (filters.unitCode) where['unitCode'] = filters.unitCode;
   }

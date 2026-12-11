@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
-import { getAuthUser, ok, unauthorized, forbidden, badRequest } from '@/lib/auth-server';
+import { getAuthUser, ok, unauthorized, forbidden, requireRoles, badRequest } from '@/lib/auth-server';
 import { resolveWeightingFactor } from '@/lib/classification-rules';
 import { prisma } from '@/lib/prisma';
+import { CURATION_ROLES } from '@/lib/roles';
 import {
   mapAssignment,
   getCurrentYear,
@@ -17,6 +18,8 @@ import { logUserActivity } from '@/lib/user-activity';
 export async function GET(req: NextRequest) {
   const user = await getAuthUser(req);
   if (!user) return unauthorized();
+  const denied = requireRoles(user, ...CURATION_ROLES);
+  if (denied) return denied;
 
   const exercise = await resolveRequestYear(req, user);
   if (exercise.response) return exercise.response;

@@ -18,11 +18,13 @@ export type QuickAccessEntry = {
 const ROLE_LABELS: Record<UserRole, string> = {
   SEPLAN_ADMIN: 'SEPLAN (Admin)',
   SECRETARIA_REPRESENTANTE: 'Técnico',
+  ORCAMENTO_VISUALIZADOR: 'Execução (Consulta)',
 };
 
 const ROLE_BADGES: Record<UserRole, string> = {
   SEPLAN_ADMIN: 'SEPLAN',
   SECRETARIA_REPRESENTANTE: 'Técnico',
+  ORCAMENTO_VISUALIZADOR: 'Execução',
 };
 
 function getStorage(): Storage | null {

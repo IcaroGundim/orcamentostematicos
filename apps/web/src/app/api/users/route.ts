@@ -1,10 +1,8 @@
 import { NextRequest } from 'next/server';
 import { badRequest, conflict, forbidden, getAuthUser, ok, unauthorized } from '@/lib/auth-server';
+import { ASSIGNABLE_ROLES } from '@/lib/roles';
 import { prisma } from '@/lib/prisma';
 import { logUserActivity } from '@/lib/user-activity';
-import type { UserRole } from '@/types/domain';
-
-const VALID_ROLES: UserRole[] = ['SEPLAN_ADMIN', 'SECRETARIA_REPRESENTANTE'];
 
 const ACTIVE_SESSION_WINDOW_MS = 30 * 60 * 1000;
 
@@ -131,7 +129,7 @@ export async function POST(req: NextRequest) {
   if (!body?.name || !body?.email || !body?.password || !body?.role) {
     return badRequest('name, email, password e role são obrigatórios.');
   }
-  if (!VALID_ROLES.includes(body.role)) return badRequest('role inválido.');
+  if (!ASSIGNABLE_ROLES.includes(body.role)) return badRequest('role inválido.');
 
   const email = String(body.email).toLowerCase().trim();
   const existing = await prisma.user.findUnique({ where: { email } });

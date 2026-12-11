@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { SecretariaHelpContent } from '@/components/domain/secretaria-help-content';
 import { getStoredSession } from '@/lib/api';
+import { homeRouteForRole } from '@/lib/roles';
 
 export default function SecretariaAjudaPage() {
   const router = useRouter();
@@ -15,7 +16,7 @@ export default function SecretariaAjudaPage() {
       return;
     }
     if (session.user.role !== 'SECRETARIA_REPRESENTANTE') {
-      router.push('/seplan');
+      router.push(homeRouteForRole(session.user.role));
     }
   }, [router]);
 

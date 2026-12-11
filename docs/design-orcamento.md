@@ -137,10 +137,24 @@ Regras de uso:
    diferença: o job é **semanal** (`.github/workflows/receitas.yml`) e o script
    importa a classificação de `src/lib/revenue.ts` direto, em vez de manter uma
    cópia como a folha (seção 8).
-10. **R10 — Autorização e somente-leitura.** A página redireciona para
-    `/secretaria` qualquer sessão que não seja `SEPLAN_ADMIN` (`page.tsx:270-272`)
-    e para `/login` sem sessão. O módulo não escreve em nenhuma tabela: nenhuma
-    rota de escrita nova para este domínio.
+10. **R10 — Autorização e somente-leitura.** Dois papéis abrem a página:
+    `SEPLAN_ADMIN` e `ORCAMENTO_VISUALIZADOR`. Qualquer outra sessão vai para a
+    tela inicial do seu papel (`homeRouteForRole`, `src/lib/roles.ts`), e a
+    falta de sessão vai para `/login`. O módulo não escreve em nenhuma tabela:
+    nenhuma rota de escrita nova para este domínio. As abas Receitas e Licitações,
+    o assistente e as Configurações são só da SEPLAN.
+
+    O `ORCAMENTO_VISUALIZADOR` existe para quem precisa acompanhar a execução sem
+    participar da curadoria: vê a execução do **estado inteiro**, com filtros de
+    órgão e unidade, e mais nada. `/seplan` e `/secretaria` o recusam, e as rotas
+    de curadoria, ciclos e validações listam `CURATION_ROLES` explicitamente
+    (`src/lib/roles.ts`) em vez de aceitar "qualquer autenticado" — era esse
+    padrão aberto que entregaria `/reports/summary`, `/validations/my` e
+    `/validation-cycles` a ele sem que ninguém tivesse decidido isso.
+
+    O escopo global dele mora em `hasGlobalExecutionScope` (`src/lib/roles.ts`),
+    **separado** de `getAllowedUnits`: tratá-lo como irrestrito lá dentro abriria
+    junto `listValidations` e `getSummary`, que compartilham o mesmo escopo.
 11. **R11 — Hook order.** Todos os hooks são declarados antes do guard de sessão
     (`if (!session) return null`, `page.tsx:566`) — o comentário no código
     (`page.tsx:229-230`) explica que mover hooks para depois desse `return`
@@ -152,6 +166,12 @@ Regras de uso:
     `PayrollSnapshot`/`PayrollGroup` exige reescrever as seções 6.6 e 8; alterar
     `RevenueMonth` (criada em 2026-10-15 pelo push protegido, para as receitas),
     as seções 6.8 e 8.
+
+    Registro da única exceção até hoje: o valor `ORCAMENTO_VISUALIZADOR` no enum
+    `UserRole`, a aplicar pelo push protegido (em 2026-12-11 ainda não estava no
+    banco). É autorização, não dado do módulo —
+    nenhuma tabela de execução ganhou coluna —, mas fica anotado para que a
+    próxima leitura de R12 não encontre um schema que o documento nega.
 
 ## 3. Anatomia da tela
 
@@ -375,7 +395,8 @@ nos valores durante o carregamento. Cores dos anéis: `STAGE_COLORS`.
 ### 3.6 Estados da página
 
 - **Sem sessão**: `router.push('/login')` no primeiro `useEffect`.
-- **Perfil não-admin**: `router.push('/secretaria')`.
+- **Perfil sem acesso ao módulo**: `router.push(homeRouteForRole(role))` — a
+  tela inicial do próprio papel, não uma rota fixa.
 - **Carregando** (`isLoading`): `Skeleton` nos valores da régua, `Skeleton h-96`
   no corpo das abas, Atualizar com ícone girando.
 - **Vazio**: cada componente tem estado vazio próprio (seção 7), com texto
@@ -454,11 +475,11 @@ comportam exatamente como antes.
 
 | Dado | Rota | Origem |
 |---|---|---|
-| Ações | `GET /api/budget-actions?year=` | `listActions` (`src/lib/store.ts`) — a importação `VIGENTE` **daquele exercício**; `year` SELECIONA o import, não filtra dentro dele; para admin, aceita ainda `organizationCode` e `unitCode`; inclui `expenseLines` (via `expenseLineSelect`) e `assignments`; ordena por órgão/unidade/projeto-atividade |
+| Ações | `GET /api/budget-actions?year=` | `listActions` (`src/lib/store.ts`) — a importação `VIGENTE` **daquele exercício**; `year` SELECIONA o import, não filtra dentro dele; para quem tem escopo global (`hasGlobalExecutionScope`), aceita ainda `organizationCode` e `unitCode`; inclui `expenseLines` (via `expenseLineSelect`) e `assignments`; ordena por órgão/unidade/projeto-atividade |
 | Órgãos | `GET /api/organizations?year=` | cadastro do exercício (`ExerciseOrganization`/`ExerciseUnit`), ordenado por código. **As opções do filtro de órgão não vêm daqui** — veja a seção 9.18 |
 | Metadados | `GET /api/metadata?year=` | inclui `exercises`, `currentYear`, `comparisonOnly` e o `vigenteImport` **do exercício selecionado** |
 | Receitas | `GET /api/revenue` | `RevenueMonth` inteira (série desde 2016, ~2 mil linhas), gravada pelo job semanal (seção 8.1); restrita a `SEPLAN_ADMIN`; devolve `summaries`, um resumo de `summarizeRevenue` (seção 6.8) por ano, do mais recente ao mais antigo, cada um com `collectedAt` (última coleta do ano) e `partialMonth` (mês corrente, se já coletado). **Não** recebe `?year=`: o seletor de ano é da aba. Carregada em `load()` em paralelo, com `catch` próprio — a falha vira mensagem na aba, o resto do painel carrega |
-| Folha | `GET /api/payroll` | `PayrollSnapshot` mais recente (`orderBy year desc, month desc`) com `groups`; rota restrita a `SEPLAN_ADMIN`; devolve só somas, agrupadas por `dimension` e ordenadas por `grossTotal` desc (`src/app/api/payroll/route.ts`) |
+| Folha | `GET /api/payroll` | `PayrollSnapshot` mais recente (`orderBy year desc, month desc`) com `groups`; rota restrita a `hasGlobalExecutionScope` (`SEPLAN_ADMIN` e `ORCAMENTO_VISUALIZADOR`); devolve só somas, agrupadas por `dimension` e ordenadas por `grossTotal` desc (`src/app/api/payroll/route.ts`) |
 
 ### 5.2 Formato dos dados
 
@@ -1559,6 +1580,14 @@ lê o `.env.local`):
     `aggregateByGroup`, `aggregateByModality` e `aggregateByCategory` na grade
     (a visão `Órgão` segue usando `aggregateByCategory`). Recriar `Tabela` é
     mudança de estrutura (seção 10.11), não "restaurar algo que sumiu".
+27. **O visualizador de execução não é "um admin com menos telas".** O
+    `ORCAMENTO_VISUALIZADOR` tem escopo global de execução e escopo *nenhum* de
+    curadoria — não é o `SEPLAN_ADMIN` com botões escondidos. Quem tentar
+    simplificar tratando-o como irrestrito em `getAllowedUnits`, ou reduzir as
+    guardas a "não é representante, então entra", reabre a curadoria de todas as
+    secretarias para ele. As guardas de `/seplan` e `/orcamento` são **allowlist
+    por papel**, deliberadamente: com três papéis, toda denylist erra por
+    omissão. Esconder a tela sem fechar a rota de API não conta como fechar.
 
 27. **Redesenho de 2026-10-14.** A partir do mockup v7 aprovado pelo dono do
     produto (`mockups/orcamento-redesenho-v7.html`), depois de seis rodadas — as
