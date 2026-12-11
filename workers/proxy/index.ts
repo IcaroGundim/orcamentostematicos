@@ -66,8 +66,13 @@ function opcoesDeCache(request: Request, url: URL): RequestInit {
   return {};
 }
 
+interface FetcherLike {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
 interface Env {
   ORIGEM: string;
+  VPC_ORIGIN?: FetcherLike;
 }
 
 export default {
@@ -75,21 +80,20 @@ export default {
     const origem = new URL(env.ORIGEM);
     const entrada = new URL(request.url);
 
-    const alvo = new URL(entrada.pathname + entrada.search, origem);
+    // Só caminho e query vêm do usuário; o host é sempre o da origem (evita proxy aberto).
+    const alvo = new URL(origem);
+    alvo.pathname = entrada.pathname;
+    alvo.search = entrada.search;
 
-    // `new Request(alvo, request)` reaproveita método, headers e corpo. O Host é
-    // derivado da nova URL, então a Vercel recebe o hostname dela mesma.
     const repassada = new Request(alvo, request);
 
-    // `manual`: quem decide seguir a redireção é o navegador, não este Worker.
-    // Sem isto, uma redireção seria seguida aqui dentro e o usuário nunca veria
-    // a mudança de URL.
-    // `cacheEverything` respeita o Cache-Control da origem — e o Next marca os
-    // assets como `immutable, max-age=31536000`. Não inventamos TTL aqui.
-    const resposta = await fetch(repassada, {
+    const init: RequestInit = {
       redirect: 'manual',
       ...opcoesDeCache(request, entrada),
-    });
+    };
+    const resposta = env.VPC_ORIGIN
+      ? await env.VPC_ORIGIN.fetch(repassada, init)
+      : await fetch(repassada, init);
 
     const location = resposta.headers.get('location');
     if (!location) return resposta;

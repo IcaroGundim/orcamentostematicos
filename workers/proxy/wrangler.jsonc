@@ -7,8 +7,16 @@
 	// Sem `nodejs_compat`: este Worker só usa fetch, Request, Response e URL, que
 	// são APIs do próprio runtime. Quanto menos superfície, menos CPU no cold start.
 	"vars": {
-		"ORIGEM": "https://orcamentostematicos.vercel.app"
+		"ORIGEM": "http://127.0.0.1:4331"
 	},
+
+	"vpc_services": [
+		{
+			"binding": "VPC_ORIGIN",
+			"service_id": "01a2658d-b9d3-7ed3-af3d-01aeb5be9305",
+			"remote": true
+		}
+	],
 
 	"observability": {
 		"enabled": true
