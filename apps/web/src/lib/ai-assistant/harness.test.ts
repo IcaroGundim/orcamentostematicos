@@ -137,6 +137,27 @@ describe('runAssistantHarness', () => {
     expect(receivedToolCounts).toEqual([2, 2, 0]);
     expect(result.reply).toBe('Síntese final sem novas ferramentas.');
   });
+
+  it('forwards effort to callProvider', async () => {
+    const callProvider = vi.fn(async () => ({
+      text: 'Resposta com esforço alto.',
+      toolCalls: [],
+    }));
+
+    await runAssistantHarness({
+      provider: 'openai',
+      model: 'gpt-6.2-sol',
+      apiKey: 'sk-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Análise detalhada' }],
+      tools: SAMPLE_TOOLS,
+      effort: 'high',
+      executeTool: async () => ({ data: {} }),
+      callProvider,
+    });
+
+    expect(callProvider).toHaveBeenCalledWith(expect.objectContaining({ effort: 'high' }));
+  });
 });
 
 describe('callAiProvider adapters', () => {
@@ -323,5 +344,188 @@ describe('callAiProvider adapters', () => {
       name: 'AiProviderError',
       status: 401,
     } satisfies Partial<AiProviderError>);
+  });
+
+  it('sends reasoning_effort and omits temperature for OpenAI when effort is active', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 }),
+    ) as unknown as typeof fetch;
+
+    await callAiProvider({
+      provider: 'openai',
+      model: 'gpt-6.2-sol',
+      apiKey: 'sk-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Oi' }],
+      tools: [],
+      effort: 'high',
+      fetchImpl: fetchMock,
+    });
+
+    const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body.reasoning_effort).toBe('high');
+    expect(body.temperature).toBeUndefined();
+  });
+
+  it('omits reasoning_effort and preserves temperature for OpenAI when effort is auto', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 }),
+    ) as unknown as typeof fetch;
+
+    await callAiProvider({
+      provider: 'openai',
+      model: 'gpt-4.1-mini',
+      apiKey: 'sk-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Oi' }],
+      tools: [],
+      effort: 'auto',
+      fetchImpl: fetchMock,
+    });
+
+    const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body.reasoning_effort).toBeUndefined();
+    expect(body.temperature).toBe(0.2);
+  });
+
+  it('sends unified reasoning.effort (without reasoning_effort) and omits temperature for OpenRouter', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 }),
+    ) as unknown as typeof fetch;
+
+    await callAiProvider({
+      provider: 'openrouter',
+      model: 'openai/gpt-6.2-sol',
+      apiKey: 'sk-or-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Oi' }],
+      tools: [],
+      effort: 'xhigh',
+      fetchImpl: fetchMock,
+    });
+
+    const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body.reasoning).toEqual({ effort: 'xhigh' });
+    expect(body.reasoning_effort).toBeUndefined();
+    expect(body.temperature).toBeUndefined();
+  });
+
+  it('maps effort to thinkingBudget for Gemini 2.5 and omits temperature', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }), {
+        status: 200,
+      }),
+    ) as unknown as typeof fetch;
+
+    await callAiProvider({
+      provider: 'gemini',
+      model: 'gemini-2.5-pro',
+      apiKey: 'AIza-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Oi' }],
+      tools: [],
+      effort: 'medium',
+      fetchImpl: fetchMock,
+    });
+
+    const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(init.body as string) as { generationConfig: Record<string, unknown> };
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 4096 });
+    expect(body.generationConfig.temperature).toBeUndefined();
+  });
+
+  it('maps effort to uppercase thinkingLevel for Gemini 4 and clamps max to XHIGH', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }), {
+        status: 200,
+      }),
+    ) as unknown as typeof fetch;
+
+    await callAiProvider({
+      provider: 'gemini',
+      model: 'gemini-4-neon',
+      apiKey: 'AIza-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Oi' }],
+      tools: [],
+      effort: 'max',
+      fetchImpl: fetchMock,
+    });
+
+    const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(init.body as string) as { generationConfig: Record<string, unknown> };
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'XHIGH' });
+    expect(body.generationConfig.temperature).toBeUndefined();
+  });
+
+  it('omits thinkingConfig and preserves temperature for Gemini 2.0', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }), {
+        status: 200,
+      }),
+    ) as unknown as typeof fetch;
+
+    await callAiProvider({
+      provider: 'gemini',
+      model: 'gemini-2.0-flash',
+      apiKey: 'AIza-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Oi' }],
+      tools: [],
+      effort: 'high',
+      fetchImpl: fetchMock,
+    });
+
+    const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(init.body as string) as { generationConfig: Record<string, unknown> };
+    expect(body.generationConfig.thinkingConfig).toBeUndefined();
+    expect(body.generationConfig.temperature).toBe(0.2);
+  });
+
+  it('sends output_config.effort, scales max_tokens, and omits temperature for Anthropic', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ content: [{ type: 'text', text: 'ok' }] }), { status: 200 }),
+    ) as unknown as typeof fetch;
+
+    await callAiProvider({
+      provider: 'anthropic',
+      model: 'claude-opus-5.5',
+      apiKey: 'sk-ant-test',
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Oi' }],
+      tools: [],
+      effort: 'max',
+      fetchImpl: fetchMock,
+    });
+
+    const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body.output_config).toEqual({ effort: 'max' });
+    expect(body.max_tokens).toBe(32768);
+    expect(body.temperature).toBeUndefined();
   });
 });

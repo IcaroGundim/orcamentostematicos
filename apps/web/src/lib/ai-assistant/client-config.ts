@@ -1,4 +1,9 @@
-import { AI_PROVIDERS, type AiProviderId } from './types';
+import {
+  AI_PROVIDERS,
+  isReasoningEffort,
+  type AiProviderId,
+  type AiReasoningEffort,
+} from './types';
 
 const STORAGE_KEY = 'otac-ai-assistant-config';
 const CONFIG_EVENT = 'otac-ai-assistant-config-changed';
@@ -25,6 +30,7 @@ export interface AssistantClientConfig {
   activeProvider: AiProviderId;
   apiKeys: Record<AiProviderId, string>;
   models: Record<AiProviderId, string>;
+  effort: AiReasoningEffort;
   customInstructions: string;
   showToolTrace: boolean;
   fontSize: ChatFontSize;
@@ -47,6 +53,7 @@ export function defaultAssistantConfig(): AssistantClientConfig {
       anthropic: AI_PROVIDERS.anthropic.defaultModel,
       openrouter: AI_PROVIDERS.openrouter.defaultModel,
     },
+    effort: 'auto',
     customInstructions: '',
     showToolTrace: true,
     fontSize: 'md',
@@ -99,6 +106,7 @@ export function loadAssistantConfig(): AssistantClientConfig {
             ? parsed.models.openrouter.trim()
             : defaults.models.openrouter,
       },
+      effort: isReasoningEffort(parsed.effort) ? parsed.effort : defaults.effort,
       customInstructions:
         typeof parsed.customInstructions === 'string'
           ? parsed.customInstructions.slice(0, 600)

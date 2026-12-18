@@ -2,8 +2,10 @@
 
 import {
   ArrowUpIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  GaugeIcon,
   Maximize2Icon,
   MessageSquareIcon,
   Minimize2Icon,
@@ -21,11 +23,14 @@ import {
   isAssistantEnabledAndReady,
   loadAssistantConfig,
   requestOpenAssistantSettings,
+  saveAssistantConfig,
   subscribeAssistantConfig,
   type AssistantClientConfig,
 } from '@/lib/ai-assistant/client-config';
 import {
+  AI_EFFORT_OPTIONS,
   AI_PROVIDERS,
+  type AiReasoningEffort,
   type AssistantChatResponse,
   type ChatTurnMessage,
   type ToolTraceItem,
@@ -256,6 +261,107 @@ function loadSavedPanelSize(): { width: number; height: number } {
   return clampPanelSize(DEFAULT_PANEL_SIZE);
 }
 
+function EffortQuickSelect({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: AiReasoningEffort;
+  disabled?: boolean;
+  onChange: (next: AiReasoningEffort) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointerDown(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [menuOpen]);
+
+  const current = AI_EFFORT_OPTIONS.find((opt) => opt.id === value) ?? AI_EFFORT_OPTIONS[0];
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={menuOpen}
+        aria-label={`Esforço de raciocínio: ${current.label}`}
+        title={`Esforço de raciocínio: ${current.label}`}
+        onClick={() => setMenuOpen((v) => !v)}
+        className={cn(
+          'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium transition-colors disabled:opacity-45',
+          value === 'auto'
+            ? 'text-[#5c625b] hover:bg-[#eceee9] hover:text-[#141714]'
+            : 'bg-[#eef4f0] text-marca hover:bg-[#e2ece5]',
+        )}
+      >
+        <GaugeIcon className="size-3.5 shrink-0" />
+        <span>{current.shortLabel}</span>
+        <ChevronDownIcon
+          className={cn('size-3 shrink-0 transition-transform duration-150', menuOpen && 'rotate-180')}
+        />
+      </button>
+
+      {menuOpen && (
+        <div
+          role="listbox"
+          aria-label="Selecionar esforço de raciocínio"
+          className="absolute bottom-[calc(100%+8px)] left-0 z-30 w-56 overflow-hidden rounded-2xl border border-[#d7dbd3] bg-white p-1.5 shadow-[0_14px_34px_-10px_rgba(20,23,20,0.22)]"
+        >
+          <div className="px-2.5 pt-1.5 pb-1 text-[10.5px] font-semibold tracking-wide text-[#7a8079] uppercase">
+            Esforço de raciocínio
+          </div>
+          {AI_EFFORT_OPTIONS.map((opt) => {
+            const selected = opt.id === value;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.id);
+                  setMenuOpen(false);
+                }}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors',
+                  selected ? 'bg-[#eef4f0] text-[#141714]' : 'text-[#222622] hover:bg-[#f5f6f3]',
+                )}
+              >
+                <span className="min-w-0">
+                  <span className="block text-[12px] font-medium">{opt.label}</span>
+                  <span className="block truncate text-[10.5px] text-[#7a8079]">
+                    {opt.description}
+                  </span>
+                </span>
+                {selected && <CheckIcon className="size-3.5 shrink-0 text-marca" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export interface BudgetAssistantWidgetProps {
   year?: number | null;
 }
@@ -352,6 +458,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
         body: JSON.stringify({
           provider: config.activeProvider,
           model: config.models[config.activeProvider] || activeMeta.defaultModel,
+          effort: config.effort,
           year: year ?? null,
           customInstructions: config.customInstructions || undefined,
           messages: payloadMessages,
@@ -372,6 +479,12 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
     } finally {
       setIsSending(false);
     }
+  }
+
+  function handleEffortChange(nextEffort: AiReasoningEffort) {
+    const nextConfig: AssistantClientConfig = { ...config, effort: nextEffort };
+    saveAssistantConfig(nextConfig);
+    setConfig(nextConfig);
   }
 
   function handleInputKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -627,7 +740,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
           </div>
 
           <div className="shrink-0 border-t border-[#e8eae5] bg-white px-3.5 py-3">
-            <div className="flex items-end gap-2 rounded-[22px] border border-[#d7dbd3] bg-[#fafbf9] py-1.5 pr-1.5 pl-3.5 transition-colors focus-within:border-marca focus-within:bg-white">
+            <div className="rounded-[22px] border border-[#d7dbd3] bg-[#fafbf9] px-3 pt-2 pb-1.5 transition-colors focus-within:border-marca focus-within:bg-white">
               <textarea
                 rows={1}
                 value={input}
@@ -636,19 +749,26 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                 disabled={isSending}
                 placeholder="Pergunte sobre os dados do orçamento..."
                 className={cn(
-                  'max-h-28 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[#141714] outline-none placeholder:text-[#8c928b]',
+                  'max-h-28 min-h-[28px] w-full resize-none bg-transparent px-0.5 py-0.5 text-[#141714] outline-none placeholder:text-[#8c928b]',
                   fontSizeMeta.textClass,
                 )}
               />
-              <button
-                type="button"
-                disabled={isSending || !input.trim()}
-                onClick={() => void sendQuestion()}
-                aria-label="Enviar"
-                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-marca text-marca-contraste transition-opacity hover:bg-marca-hover disabled:opacity-35"
-              >
-                <ArrowUpIcon className="size-4" />
-              </button>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <EffortQuickSelect
+                  value={config.effort}
+                  disabled={isSending}
+                  onChange={handleEffortChange}
+                />
+                <button
+                  type="button"
+                  disabled={isSending || !input.trim()}
+                  onClick={() => void sendQuestion()}
+                  aria-label="Enviar"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-marca text-marca-contraste transition-opacity hover:bg-marca-hover disabled:opacity-35"
+                >
+                  <ArrowUpIcon className="size-4" />
+                </button>
+              </div>
             </div>
           </div>
         </section>

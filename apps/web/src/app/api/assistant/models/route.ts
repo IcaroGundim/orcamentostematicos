@@ -74,11 +74,16 @@ export async function GET(req: NextRequest) {
       const family = FAMILY_ORDER.find((f) => id.toLowerCase().startsWith(f.prefix));
       if (!family) continue;
 
+      const supportsReasoning = Array.isArray(item.supported_parameters)
+        ? item.supported_parameters.includes('reasoning')
+        : undefined;
+
       const list = grouped.get(family.group)!;
       list.push({
         id,
         label: stripVendorPrefix(item.name || id),
         group: family.group,
+        ...(supportsReasoning !== undefined ? { supportsReasoning } : {}),
       });
     }
 

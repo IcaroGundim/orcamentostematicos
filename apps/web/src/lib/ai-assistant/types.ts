@@ -1,9 +1,54 @@
 export type AiProviderId = 'openai' | 'gemini' | 'anthropic' | 'openrouter';
 
+export type AiReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface AiEffortOption {
+  id: AiReasoningEffort;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const AI_EFFORT_OPTIONS: AiEffortOption[] = [
+  { id: 'auto', label: 'Padrão', shortLabel: 'Auto', description: 'Usa o padrão do modelo.' },
+  { id: 'low', label: 'Baixo', shortLabel: 'Baixo', description: 'Mais rápido e econômico.' },
+  {
+    id: 'medium',
+    label: 'Médio',
+    shortLabel: 'Médio',
+    description: 'Equilíbrio entre velocidade e profundidade.',
+  },
+  { id: 'high', label: 'Alto', shortLabel: 'Alto', description: 'Raciocínio mais profundo.' },
+  {
+    id: 'xhigh',
+    label: 'Extra',
+    shortLabel: 'Extra',
+    description: 'Análises complexas e multietapas.',
+  },
+  {
+    id: 'max',
+    label: 'Máximo',
+    shortLabel: 'Máx',
+    description: 'Profundidade máxima (maior custo e latência).',
+  },
+];
+
+export function isReasoningEffort(value: unknown): value is AiReasoningEffort {
+  return (
+    value === 'auto' ||
+    value === 'low' ||
+    value === 'medium' ||
+    value === 'high' ||
+    value === 'xhigh' ||
+    value === 'max'
+  );
+}
+
 export interface AiModelOption {
   id: string;
   label: string;
   group?: string;
+  supportsReasoning?: boolean;
 }
 
 export interface AiProviderMeta {
@@ -180,6 +225,7 @@ export interface AssistantChatResponse {
   provider: AiProviderId;
   model: string;
   year: number | null;
+  effort?: AiReasoningEffort;
 }
 
 export interface JsonSchemaProperty {

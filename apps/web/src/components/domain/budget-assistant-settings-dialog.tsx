@@ -30,10 +30,12 @@ import {
   type ChatFontSize,
 } from '@/lib/ai-assistant/client-config';
 import {
+  AI_EFFORT_OPTIONS,
   AI_PROVIDERS,
   AI_PROVIDER_LIST,
   type AiModelOption,
   type AiProviderId,
+  type AiReasoningEffort,
 } from '@/lib/ai-assistant/types';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -258,6 +260,7 @@ export function BudgetAssistantSettingsDialog({
   const [draftProvider, setDraftProvider] = useState<AiProviderId>('openai');
   const [draftKey, setDraftKey] = useState('');
   const [draftModel, setDraftModel] = useState(AI_PROVIDERS.openai.defaultModel);
+  const [draftEffort, setDraftEffort] = useState<AiReasoningEffort>('auto');
   const [draftInstructions, setDraftInstructions] = useState('');
   const [draftShowToolTrace, setDraftShowToolTrace] = useState(true);
   const [draftFontSize, setDraftFontSize] = useState<ChatFontSize>('md');
@@ -287,6 +290,7 @@ export function BudgetAssistantSettingsDialog({
     setDraftModel(
       stored.models[stored.activeProvider] ?? AI_PROVIDERS[stored.activeProvider].defaultModel,
     );
+    setDraftEffort(stored.effort ?? 'auto');
     setDraftInstructions(stored.customInstructions ?? '');
     setDraftShowToolTrace(stored.showToolTrace !== false);
     setDraftFontSize(stored.fontSize ?? 'md');
@@ -314,6 +318,9 @@ export function BudgetAssistantSettingsDialog({
   const draftMeta = AI_PROVIDERS[draftProvider];
   const availableModels =
     draftProvider === 'openrouter' ? openRouterModels : draftMeta.models;
+  const selectedModelMeta = availableModels.find((m) => m.id === draftModel.trim());
+  const selectedEffortMeta =
+    AI_EFFORT_OPTIONS.find((opt) => opt.id === draftEffort) ?? AI_EFFORT_OPTIONS[0];
 
   function selectProvider(provider: AiProviderId) {
     setDraftProvider(provider);
@@ -372,6 +379,7 @@ export function BudgetAssistantSettingsDialog({
         ...config.models,
         [draftProvider]: nextModel,
       },
+      effort: draftEffort,
       customInstructions: draftInstructions.trim().slice(0, 600),
       showToolTrace: draftShowToolTrace,
       fontSize: draftFontSize,
@@ -576,6 +584,52 @@ export function BudgetAssistantSettingsDialog({
                     </span>
                   )}
                 </div>
+              </div>
+
+              {/* Esforço de raciocínio */}
+              <div className="space-y-1.5">
+                <span className="block text-[12px] font-medium text-[#3c413b]">
+                  Esforço de raciocínio
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Esforço de raciocínio"
+                  className="grid grid-cols-6 rounded-full bg-[#f2f4f0] p-1"
+                >
+                  {AI_EFFORT_OPTIONS.map((opt) => {
+                    const active = draftEffort === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        title={`${opt.label} — ${opt.description}`}
+                        onClick={() => setDraftEffort(opt.id)}
+                        className={cn(
+                          'rounded-full px-1 py-1.5 text-[11.5px] font-medium transition-all',
+                          active
+                            ? 'bg-white text-[#141714] shadow-xs'
+                            : 'text-[#5c625b] hover:text-[#141714]',
+                        )}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p
+                  className={cn(
+                    'text-[11.5px]',
+                    selectedModelMeta?.supportsReasoning === false && draftEffort !== 'auto'
+                      ? 'text-[#8a5a18]'
+                      : 'text-[#7a8079]',
+                  )}
+                >
+                  {selectedModelMeta?.supportsReasoning === false && draftEffort !== 'auto'
+                    ? 'Este modelo não anuncia suporte a raciocínio no OpenRouter; o provedor pode ignorar ou recusar o ajuste.'
+                    : selectedEffortMeta.description}
+                </p>
               </div>
 
               {/* Instruções adicionais */}

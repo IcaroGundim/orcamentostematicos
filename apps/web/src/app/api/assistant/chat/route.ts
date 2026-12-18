@@ -22,6 +22,7 @@ const chatMessageSchema = z.object({
 const chatRequestSchema = z.object({
   provider: z.enum(['openai', 'gemini', 'anthropic', 'openrouter']),
   model: z.string().trim().min(1).max(120).optional(),
+  effort: z.enum(['auto', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
   year: z.number().int().min(2000).max(2100).nullable().optional(),
   customInstructions: z.string().trim().max(600).optional(),
   messages: z.array(chatMessageSchema).min(1).max(30),
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
     return badRequest('Parâmetros inválidos para o assistente de orçamento.');
   }
 
-  const { provider, messages, customInstructions } = parsed.data;
+  const { provider, messages, customInstructions, effort } = parsed.data;
   const model = parsed.data.model || AI_PROVIDERS[provider].defaultModel;
   const defaultYear = parsed.data.year ?? (await getCurrentYear());
 
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest) {
       apiKey,
       systemPrompt: buildBudgetSystemPrompt(defaultYear, customInstructions),
       messages,
+      effort,
       tools: BUDGET_ASSISTANT_TOOLS,
       executeTool: createBudgetToolExecutor({ user: user!, defaultYear }),
     });
@@ -81,6 +83,7 @@ export async function POST(req: NextRequest) {
       provider,
       model,
       year: defaultYear,
+      effort: effort ?? 'auto',
     };
     return ok(payload);
   } catch (error) {

@@ -1,6 +1,7 @@
 import { callAiProvider, type ProviderCallInput } from './providers';
 import type {
   AiProviderId,
+  AiReasoningEffort,
   AssistantToolDefinition,
   AssistantUsage,
   ChatTurnMessage,
@@ -22,6 +23,7 @@ export interface RunHarnessOptions {
   messages: ChatTurnMessage[];
   tools: AssistantToolDefinition[];
   executeTool: (name: string, args: Record<string, unknown>) => Promise<ToolExecutionOutput>;
+  effort?: AiReasoningEffort;
   maxSteps?: number;
   maxToolPayloadChars?: number;
   callProvider?: (input: ProviderCallInput) => Promise<ProviderTurnResult>;
@@ -69,6 +71,7 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
       systemPrompt: options.systemPrompt,
       messages: history,
       tools: isFinalStep ? [] : options.tools,
+      effort: options.effort,
     });
 
     if (turn.usage) {

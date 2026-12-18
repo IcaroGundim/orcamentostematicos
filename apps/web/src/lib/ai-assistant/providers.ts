@@ -1,11 +1,56 @@
 import type {
   AiProviderId,
+  AiReasoningEffort,
   AssistantToolDefinition,
   AssistantUsage,
   HarnessMessage,
   HarnessToolCall,
   ProviderTurnResult,
 } from './types';
+
+type ActiveReasoningEffort = Exclude<AiReasoningEffort, 'auto'>;
+
+function resolveActiveEffort(effort?: AiReasoningEffort): ActiveReasoningEffort | undefined {
+  if (!effort || effort === 'auto') return undefined;
+  return effort;
+}
+
+const GEMINI_25_THINKING_BUDGET: Record<ActiveReasoningEffort, number> = {
+  low: 1024,
+  medium: 4096,
+  high: 16384,
+  xhigh: 24576,
+  max: 24576,
+};
+
+const GEMINI_THINKING_LEVEL: Record<ActiveReasoningEffort, 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH'> = {
+  low: 'LOW',
+  medium: 'MEDIUM',
+  high: 'HIGH',
+  xhigh: 'XHIGH',
+  max: 'XHIGH',
+};
+
+function buildGeminiThinkingConfig(
+  model: string,
+  effort: ActiveReasoningEffort,
+): Record<string, unknown> | undefined {
+  if (/gemini-2\.0\b/i.test(model)) {
+    return undefined;
+  }
+  if (/gemini-2\.5\b/i.test(model)) {
+    return { thinkingBudget: GEMINI_25_THINKING_BUDGET[effort] };
+  }
+  return { thinkingLevel: GEMINI_THINKING_LEVEL[effort] };
+}
+
+const ANTHROPIC_MAX_TOKENS_BY_EFFORT: Record<ActiveReasoningEffort, number> = {
+  low: 4096,
+  medium: 8192,
+  high: 16384,
+  xhigh: 24576,
+  max: 32768,
+};
 
 export class AiProviderError extends Error {
   readonly status: number;
@@ -26,6 +71,7 @@ export interface ProviderCallInput {
   systemPrompt: string;
   messages: HarnessMessage[];
   tools: AssistantToolDefinition[];
+  effort?: AiReasoningEffort;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
@@ -162,11 +208,22 @@ async function callOpenAiCompatible(
     }
   }
 
+  const activeEffort = resolveActiveEffort(input.effort);
   const body: Record<string, unknown> = {
     model: input.model,
     messages,
-    temperature: 0.2,
   };
+
+  if (activeEffort) {
+    // Modelos de raciocínio (OpenAI/OpenRouter) costumam rejeitar temperature customizada quando effort está ativo.
+    if (input.provider === 'openrouter') {
+      body.reasoning = { effort: activeEffort };
+    } else {
+      body.reasoning_effort = activeEffort;
+    }
+  } else {
+    body.temperature = 0.2;
+  }
 
   if (input.tools.length > 0) {
     body.tools = input.tools.map((t) => ({
@@ -275,14 +332,20 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
     }
   }
 
+  const activeEffort = resolveActiveEffort(input.effort);
+  const thinkingConfig = activeEffort
+    ? buildGeminiThinkingConfig(input.model, activeEffort)
+    : undefined;
+  const generationConfig: Record<string, unknown> = thinkingConfig
+    ? { thinkingConfig }
+    : { temperature: 0.2 };
+
   const body: Record<string, unknown> = {
     systemInstruction: {
       parts: [{ text: input.systemPrompt }],
     },
     contents,
-    generationConfig: {
-      temperature: 0.2,
-    },
+    generationConfig,
   };
 
   if (input.tools.length > 0) {
@@ -406,13 +469,20 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
     }
   }
 
+  const activeEffort = resolveActiveEffort(input.effort);
   const body: Record<string, unknown> = {
     model: input.model,
-    max_tokens: 2048,
-    temperature: 0.2,
+    max_tokens: activeEffort ? ANTHROPIC_MAX_TOKENS_BY_EFFORT[activeEffort] : 2048,
     system: input.systemPrompt,
     messages,
   };
+
+  if (activeEffort) {
+    // Claude 4.7+/5.x rejeita temperature != 1 quando thinking/effort está ativo.
+    body.output_config = { effort: activeEffort };
+  } else {
+    body.temperature = 0.2;
+  }
 
   if (input.tools.length > 0) {
     body.tools = input.tools.map((t) => ({
