@@ -17,7 +17,11 @@ import {
   CHAT_FONT_FAMILY_OPTIONS,
   CHAT_FONT_SIZE_OPTIONS,
   defaultAssistantConfig,
+  apiKeyOf,
   isAssistantEnabledAndReady,
+  isProviderReady,
+  isUnconfigured,
+  withAccounts,
   loadAssistantConfig,
   saveAssistantConfig,
   subscribeAssistantConfig,
@@ -39,6 +43,10 @@ import { readEventStream } from '@/lib/ai-assistant/event-stream';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
 import { labOf } from '@/lib/ai-assistant/model-lab';
 import {
+  isAgent,
+  type AgentAccountDto,
+  type AiAgentId,
+  type AiKeyProviderId,
   AI_PROVIDERS,
   type AiModelOption,
   type AiProviderId,
@@ -52,6 +60,7 @@ import { api, apiResponse } from '@/lib/api';
 import { AnswerBody } from './answer-body';
 import { AssistantSettings } from './assistant-settings';
 import styles from './assistant.module.css';
+import { ConnectGuide, ConnectStart, type AgentAction } from './connect-guide';
 import { EffortPill } from './effort-pill';
 import { LabIcon } from './lab-icon';
 import { ModelPanel } from './model-panel';
@@ -176,6 +185,15 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const [refreshing, setRefreshing] = useState<AiProviderId | null>(null);
   /** Painel de modelos aberto: para trocar o que está em uso ou só para refazer uma pergunta. */
   const [picking, setPicking] = useState<{ provider: AiProviderId; redo: string | null } | null>(null);
+  /** Assinaturas liberadas neste servidor e a situação da conta de quem está logado. */
+  const [loadedAccounts, setAccounts] = useState<AgentAccountDto[] | null>(null);
+  const accounts = loadedAccounts ?? [];
+  const accountsRef = useRef(loadedAccounts);
+  accountsRef.current = loadedAccounts;
+  /** Assinatura sendo conectada passo a passo, no lugar das configurações. */
+  const [guide, setGuide] = useState<AiAgentId | null>(null);
+  /** Preferiu informar uma chave na primeira vez. */
+  const [byKey, setByKey] = useState(false);
   const [keyProvider, setKeyProvider] = useState<AiProviderId>('openrouter');
 
   const panel = usePanelSize();
@@ -200,6 +218,10 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const quietUntil = useRef(0);
 
   const ready = isAssistantEnabledAndReady(config);
+  const unconfigured = isUnconfigured(config);
+  /** Quem nunca configurou não teria como descobrir o assistente: o botão convida. */
+  const inviting = mounted && unconfigured && !config.inviteDismissed;
+  const invited = inviting && accounts.some((item) => !item.problem);
   const shown: View = ready ? view : 'config';
   const sending = turns.some(isPending);
   const zoom = CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === config.fontSize)?.zoom ?? 1;
@@ -222,6 +244,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
       subscribeOpenAssistantSettings(() => {
         setKeyProvider(loadAssistantConfig().activeProvider);
         setPicking(null);
+        setGuide(null);
+        setByKey(false);
         setView('config');
         setOpen(true);
       }),
@@ -266,10 +290,47 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const inUseLab = labOf(inUse.provider, inUse.id);
 
   const listProvider = picking?.provider ?? provider;
-  const listKey = config.apiKeys[listProvider];
+  const listKey = apiKeyOf(config, listProvider);
+  const listReady = isProviderReady(config, listProvider);
   useEffect(() => {
-    if (open && listKey) void loadCatalog(listProvider, listKey);
-  }, [open, listProvider, listKey, loadCatalog]);
+    if (open && listReady) void loadCatalog(listProvider, listKey);
+  }, [open, listProvider, listKey, listReady, loadCatalog]);
+
+  /* ── Assinaturas ── */
+  const noteAccounts = useCallback(
+    (list: AgentAccountDto[]) => {
+      setAccounts(list);
+      const saved = loadAssistantConfig();
+      if (withAccounts(saved, list) !== saved) change((current) => withAccounts(current, list));
+    },
+    [change],
+  );
+  const connecting = accounts.some((item) => item.login && item.login.state !== 'error');
+  useEffect(() => {
+    if (!open && !inviting) return;
+    let left = false;
+    const load = () =>
+      api<AgentAccountDto[]>('/assistant/agents').then(
+        (list) => !left && noteAccounts(list),
+        () => !left && setAccounts((shownNow) => shownNow ?? []), // fica o que já está na tela
+      );
+    void load();
+    // A pessoa conclui o login em outra página; aqui só dá para perguntar se já entrou.
+    const timer = open && connecting ? setInterval(load, 3000) : undefined;
+    return () => {
+      left = true;
+      clearInterval(timer);
+    };
+  }, [open, inviting, connecting, noteAccounts]);
+
+  async function accountAction(agent: AiAgentId, action: AgentAction, code?: string) {
+    const account = await api<AgentAccountDto>('/assistant/agents', {
+      method: 'POST',
+      body: JSON.stringify({ agent, action, code }),
+    });
+    // A lista pode ter mudado enquanto o servidor respondia.
+    noteAccounts((accountsRef.current ?? []).map((item) => (item.agent === agent ? account : item)));
+  }
 
   /* ── Abrir e fechar ── */
   // A janela fechada tem o tamanho exato do botão, que muda com o texto dele.
@@ -350,8 +411,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   /* ── Perguntar ── */
   async function ask(question: string, using: ModelRef = selected, options: { replacing?: string; history?: AssistantTurn[] } = {}) {
     const text = question.trim();
-    const key = config.apiKeys[using.provider];
-    if (!text || sending || !key) return;
+    const key = apiKeyOf(config, using.provider);
+    if (!text || sending || !isProviderReady(config, using.provider)) return;
 
     const before = turns.filter((turn) => turn.id !== options.replacing);
     const id = newId();
@@ -488,7 +549,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     });
   }
 
-  async function testKey(id: AiProviderId, key: string): Promise<number> {
+  async function testKey(id: AiKeyProviderId, key: string): Promise<number> {
     // A falha pode ser do modelo: com a lista nova, testa quem de fato vai responder.
     const fresh = await loadCatalog(id, key, true);
     const chosen = config.models[id];
@@ -508,12 +569,27 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const go = (next: View) => {
     setPicking(null);
     setFresh(null);
+    setGuide(null);
+    setByKey(false);
     setView(next);
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   };
 
+  const openGuide = (agent: AiAgentId) => {
+    go('config');
+    setGuide(agent);
+  };
+  const startUsing = (agent: AiAgentId) => {
+    change((saved) => ({ ...withModel(saved, agent, saved.models[agent]), enabled: true }));
+    go('home');
+  };
+  const starting = unconfigured && !byKey;
+  const guided = guide && accounts.find((item) => item.agent === guide);
+
   const step = running?.findLast((item) => item.state === 'running');
-  const launcherText = sending
+  const launcherText = !ready
+    ? 'Ativar o assistente'
+    : sending
     ? (step?.title ?? 'Trabalhando')
     : unseen === 'answer'
       ? 'Resposta pronta'
@@ -523,7 +599,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
 
   return createPortal(
     <>
-      {ready && (
+      {(ready || invited) && (
         <button
           ref={launcherRef}
           type="button"
@@ -672,13 +748,46 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                 onScroll={followScroll}
                 onClick={picking ? () => setPicking(null) : undefined}
               >
-                {shown === 'config' && (
+                {shown === 'config' && guided && (
+                  <ConnectGuide
+                    key={guided.agent}
+                    agent={guided.agent}
+                    account={guided}
+                    onAction={accountAction}
+                    onUse={() => startUsing(guided.agent)}
+                    onBack={() => go('config')}
+                  />
+                )}
+                {shown === 'config' && !guided && starting && loadedAccounts === null && (
+                  <p role="status" className={styles.waiting}>
+                    <i className={styles.ring} aria-hidden /> Carregando…
+                  </p>
+                )}
+                {shown === 'config' && !guided && starting && accounts.length > 0 && (
+                  <ConnectStart
+                    accounts={accounts}
+                    onConnect={openGuide}
+                    onUseKey={() => {
+                      setKeyProvider('openrouter');
+                      setByKey(true);
+                    }}
+                    onDismiss={() => {
+                      change((saved) => ({ ...saved, inviteDismissed: true }));
+                      setOpen(false);
+                    }}
+                  />
+                )}
+                {shown === 'config' && !guided && (!starting || loadedAccounts?.length === 0) && (
                   <AssistantSettings
                     config={config}
                     onChange={change}
                     provider={keyProvider}
                     onProvider={setKeyProvider}
                     onTest={testKey}
+                    accounts={accounts}
+                    onAccountAction={accountAction}
+                    onConnect={openGuide}
+                    onUse={startUsing}
                   />
                 )}
                 {shown === 'home' && (
@@ -782,7 +891,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                                         go('config');
                                       }}
                                     >
-                                      Conferir a chave
+                                      {isAgent(turn.requested.provider) ? 'Conferir a conta' : 'Conferir a chave'}
                                     </button>
                                   )}
                                 </div>
@@ -870,16 +979,18 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                   title={pickPanel.shown.redo ? 'Refazer a resposta com' : 'Quem responde'}
                   provider={pickPanel.shown.provider}
                   onProvider={(next) => setPicking({ provider: next, redo: pickPanel.shown!.redo })}
-                  hasKey={(id) => config.apiKeys[id] !== ''}
+                  isReady={(id) => isProviderReady(config, id)}
+                  agents={accounts.map((item) => item.agent)}
                   catalog={catalogOf(pickPanel.shown.provider)}
                   current={pickPanel.shown.provider === provider ? inUse.id : null}
                   retired={pickPanel.shown.provider === provider ? retired : null}
                   onPick={pick}
                   onNeedKey={(id) => {
+                    if (isAgent(id)) return openGuide(id);
                     setKeyProvider(id);
                     go('config');
                   }}
-                  onRefresh={() => void loadCatalog(pickPanel.shown!.provider, config.apiKeys[pickPanel.shown!.provider], true)}
+                  onRefresh={() => void loadCatalog(pickPanel.shown!.provider, apiKeyOf(config, pickPanel.shown!.provider), true)}
                   refreshing={refreshing === pickPanel.shown.provider}
                   onClose={closePanel}
                 />

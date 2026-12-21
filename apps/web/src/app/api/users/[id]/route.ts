@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { badRequest, conflict, forbidden, getAuthUser, notFound, ok, unauthorized } from '@/lib/auth-server';
+import { removeAccounts } from '@/lib/ai-agents/accounts';
 import { ASSIGNABLE_ROLES } from '@/lib/roles';
 import { prisma } from '@/lib/prisma';
 import { logUserActivity } from '@/lib/user-activity';
@@ -42,6 +43,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.active === false) {
     await prisma.session.deleteMany({ where: { userId: id } });
   }
+  // As assinaturas de IA são da pessoa: não ficam para quem entrar com uma senha trocada por outro.
+  if (body.active === false || (body.password && id !== user.id)) await removeAccounts(id);
 
   await logUserActivity({
     userId: user.id,
@@ -81,6 +84,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   }
 
   await prisma.user.delete({ where: { id } });
+  await removeAccounts(id);
 
   await logUserActivity({
     userId: user.id,

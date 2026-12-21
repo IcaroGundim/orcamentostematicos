@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultAssistantConfig, isAssistantEnabledAndReady, withApiKey, withModel } from './client-config';
+import { defaultAssistantConfig, isAssistantEnabledAndReady, withApiKey, withAccounts, withModel } from './client-config';
 import { chatHistory, noticeBefore, upcomingModel, type AssistantTurn, type ModelRef } from './conversation';
 import { AiProviderError } from './providers';
 import { providerErrorResponse } from './provider-response';
@@ -72,6 +72,32 @@ describe('chave e modelo', () => {
   it('uma segunda chave não toma o lugar de quem já responde', () => {
     const next = withApiKey(withApiKey(base, 'openrouter', 'um'), 'anthropic', 'dois');
     expect(next.activeProvider).toBe('openrouter');
+  });
+
+  describe('assinaturas', () => {
+    const fresh = defaultAssistantConfig();
+    const codex = (patch = {}) => [{ agent: 'codex-cli' as const, connected: true, account: null, login: null, problem: null, ...patch }];
+
+    it('a primeira conexão, ou a primeira chave, liga o assistente e já responde', () => {
+      const connected = withAccounts(fresh, codex());
+      expect(connected.activeProvider).toBe('codex-cli');
+      expect(isAssistantEnabledAndReady(connected)).toBe(true);
+      expect(isAssistantEnabledAndReady(withApiKey(fresh, 'openai', 'chave'))).toBe(true);
+      expect(withApiKey(connected, 'openai', 'chave').activeProvider).toBe('codex-cli');
+    });
+
+    it('quem desligou continua desligado', () => {
+      const off = { ...withApiKey(fresh, 'openai', 'chave'), enabled: false };
+      expect(withAccounts(off, codex()).enabled).toBe(false);
+      expect(withApiKey(off, 'gemini', 'outra').enabled).toBe(false);
+    });
+
+    it('sair desconecta sem escolher outra; falha na verificação não desconecta', () => {
+      const connected = withAccounts(fresh, codex());
+      expect(isAssistantEnabledAndReady(withAccounts(connected, codex({ connected: false })))).toBe(false);
+      expect(withAccounts(connected, codex({ connected: false, problem: 'falhou' }))).toBe(connected);
+      expect(withAccounts(fresh, codex({ connected: false, problem: 'falhou' }))).toBe(fresh);
+    });
   });
 
   it('remover a chave em uso não passa para outro provedor, que pode ser pago', () => {

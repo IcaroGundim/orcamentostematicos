@@ -262,6 +262,44 @@
 .good { color: var(--gt); font-weight: 600; }
 .bad, .remove { color: var(--erro); }
 .remove { font-size: 13.5px; margin: 5px 14px 0; border-radius: 6px; }
+.connect { display: inline-block; background: var(--g); color: #fff; border-radius: 20px; padding: 9px 20px; font-weight: 600; text-decoration: none; flex: none; }
+.connect:not(:disabled):hover { background: var(--g2); }
+.connect:disabled { background: var(--c2); color: var(--ink2); }
+.accounts > * { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 10px 4px; border-bottom: 1px solid var(--l); }
+.accounts > * > span:not(.accountActions) { flex: 1; }
+.accounts > * > svg:first-child { width: 24px; height: 24px; }
+.accounts b { display: block; font-weight: 600; }
+.accounts small { display: block; font-size: 13.5px; color: var(--ink2); overflow-wrap: anywhere; }
+.accounts small.bad { color: var(--erro); }
+.accounts > button:not(:disabled):hover b { color: var(--gt); text-decoration: underline; text-underline-offset: 3px; }
+.accounts > button:disabled b { color: var(--ink2); }
+.accountActions { display: flex; gap: 16px; font-size: 13.5px; }
+.accountActions .remove { margin: 0; }
+.advanced { margin-bottom: 24px; }
+.advanced > summary { font-weight: 600; padding: 4px 0; margin-bottom: 6px; cursor: pointer; border-radius: 6px; }
+.advanced section { margin: 16px 0 0; }
+
+/* ── Conectar uma assinatura, passo a passo ── */
+.guide { max-width: 460px; }
+.guide h2 { font-size: 25px; line-height: 1.12; font-weight: 600; letter-spacing: -0.02em; color: var(--gt); margin: 8px 0 10px; outline: 0; }
+.guide .accounts { margin: 16px 0; }
+.guide ol { counter-reset: passo; margin: 18px 0; display: grid; gap: 22px; }
+.guide ol > li { counter-increment: passo; position: relative; padding-left: 42px; display: grid; gap: 8px; justify-items: start; }
+.guide ol > li::before { content: counter(passo); position: absolute; left: 0; top: -2px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--m); color: var(--gt); font-weight: 600; }
+.guide h3 { font-weight: 600; }
+.guide li p a { color: var(--gt); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.guide code { font: 600 30px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.04em; color: var(--gt); white-space: nowrap; user-select: all; }
+.guide .field { width: 100%; }
+.waiting { display: flex; align-items: center; gap: 10px; color: var(--gt); font-weight: 600; margin: 12px 0; }
+.guide details { margin: 12px 0; color: var(--ink2); }
+.guide summary { cursor: pointer; border-radius: 6px; }
+.guide details ul { list-style: disc; padding: 6px 0 0 20px; display: grid; gap: 4px; }
+.guideLinks { display: flex; gap: 22px; margin-top: 14px; }
+.privacy { font-size: 13.5px; color: var(--ink2); margin-top: 14px; }
+.done { width: 54px; height: 54px; border-radius: 28px 28px 8px 28px; display: grid; place-items: center; background: var(--g); color: #fff; }
+.done svg { width: 26px; height: 26px; }
+.done ~ p { margin-bottom: 18px; }
+
 .remove:hover { text-decoration: underline; text-underline-offset: 3px; }
 .settings textarea { width: 100%; background: var(--p); border: 0; border-radius: 20px; padding: 12px 18px; resize: none; display: block; }
 .option2 { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--l); }
@@ -385,7 +423,7 @@
   .shell[data-open='true'] .topics section:nth-child(3) { animation-delay: 0.27s; }
   .shell[data-open='true'] .topics section:nth-child(4) { animation-delay: 0.32s; }
   .back { animation-delay: 0.4s; }
-  .settings { animation: entrar 0.4s var(--sai); }
+  .settings, .guide { animation: entrar 0.4s var(--sai); }
   .topics button { transition: background-color 0.15s, transform 0.25s var(--sai); }
   .topics button:not(:disabled):hover { transform: translateX(4px); }
 

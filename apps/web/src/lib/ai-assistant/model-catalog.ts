@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { FREE_ROUTER_ID } from './model-fallback';
-import { AI_PROVIDERS, type AiModelOption, type AiProviderId } from './types';
+import { AI_PROVIDERS, type AiModelOption, type AiKeyProviderId } from './types';
 
 export interface ModelCatalog {
   models: AiModelOption[];
@@ -153,7 +153,7 @@ export function parseAnthropicCatalog(payload: Raw): Parsed {
 }
 
 const SOURCES: Record<
-  AiProviderId,
+  AiKeyProviderId,
   { url: string; headers: (apiKey: string) => Record<string, string>; needsKey: boolean; parse: (payload: Raw) => Parsed }
 > = {
   openrouter: {
@@ -193,7 +193,7 @@ export interface LoadCatalogOptions {
 
 /** Nunca lança: sem rede ou sem chave, devolve o último catálogo bom ou a lista do código. */
 export async function loadModelCatalog(
-  provider: AiProviderId,
+  provider: AiKeyProviderId,
   apiKey: string,
   { fresh = false, fetchImpl = fetch, now = Date.now }: LoadCatalogOptions = {},
 ): Promise<ModelCatalog> {

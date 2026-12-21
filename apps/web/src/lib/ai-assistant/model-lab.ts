@@ -27,10 +27,15 @@ const PROVIDER_LABS: Record<AiProviderId, AiLab | null> = {
   gemini: 'google',
   openai: 'openai',
   openrouter: null,
+  'codex-cli': 'openai',
+  'claude-cli': 'anthropic',
+  'antigravity-cli': 'google',
 };
 
 /** Quem fez o modelo. No OpenRouter vem no início do id: `~google/...`, `openai/...`. */
 export function labOf(provider: AiProviderId, modelId: string): AiLab | null {
+  // O Antigravity também oferece modelos de outros laboratórios.
+  if (provider === 'antigravity-cli' && /^(claude|gpt)/i.test(modelId)) return /^claude/i.test(modelId) ? 'anthropic' : 'openai';
   const own = PROVIDER_LABS[provider];
   if (own) return own;
   const maker = modelId.toLowerCase().replace(/^~/, '').split('/')[0]!;

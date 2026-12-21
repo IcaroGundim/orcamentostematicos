@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { agentModels } from '@/lib/ai-agents/accounts';
+import { runAgent } from '@/lib/ai-agents/run';
 import {
   BUDGET_ASSISTANT_TOOLS,
   buildBudgetSystemPrompt,
@@ -10,7 +12,7 @@ import { runAssistantHarness } from '@/lib/ai-assistant/harness';
 import { loadModelCatalog } from '@/lib/ai-assistant/model-catalog';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
-import { AI_PROVIDERS, type AssistantChatResponse, type AssistantStreamEvent } from '@/lib/ai-assistant/types';
+import { AI_AGENT_IDS, AI_PROVIDERS, isAgent, type AssistantChatResponse, type AssistantStreamEvent } from '@/lib/ai-assistant/types';
 import { badRequest, getAuthUser, requireRoles } from '@/lib/auth-server';
 import { todayInRioBranco } from '@/lib/procurement';
 import { getCurrentYear } from '@/lib/store';
@@ -27,7 +29,7 @@ const chatMessageSchema = z.discriminatedUnion('role', [
 ]);
 
 const chatRequestSchema = z.object({
-  provider: z.enum(['openai', 'gemini', 'anthropic', 'openrouter']),
+  provider: z.enum(['openai', 'gemini', 'anthropic', 'openrouter', ...AI_AGENT_IDS]),
   model: z.string().trim().min(1).max(120).optional(),
   effort: z.enum(['auto', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
   year: z.number().int().min(2000).max(2100).nullable().optional(),
@@ -42,6 +44,7 @@ const chatRequestSchema = z.object({
  * - Restrito a `SEPLAN_ADMIN`.
  * - BYOK (Bring Your Own Key): só executa quando o usuário envia sua própria
  *   chave de API no cabeçalho `x-ai-api-key`. A chave nunca é salva nem logada.
+ * - Ou pela assinatura da própria pessoa, conectada em `/api/assistant/agents`.
  * - Responde em etapas, uma linha JSON por acontecimento (`AssistantStreamEvent`), para a
  *   tela mostrar o que está sendo feito. A última linha é `done` ou `error`.
  */
@@ -49,13 +52,6 @@ export async function POST(req: NextRequest) {
   const user = await getAuthUser(req);
   const roleError = requireRoles(user, 'SEPLAN_ADMIN');
   if (roleError) return roleError;
-
-  const apiKey = (req.headers.get('x-ai-api-key') ?? '').trim();
-  if (!apiKey) {
-    return badRequest(
-      'Assistente desabilitado: informe sua chave de API de inteligência artificial nas configurações para habilitar o chat.',
-    );
-  }
 
   let rawBody: unknown;
   try {
@@ -71,14 +67,50 @@ export async function POST(req: NextRequest) {
 
   const { provider, messages, customInstructions, effort } = parsed.data;
   const requested = parsed.data.model || AI_PROVIDERS[provider].defaultModel;
+  const apiKey = (req.headers.get('x-ai-api-key') ?? '').trim();
+  if (!apiKey && !isAgent(provider)) {
+    return badRequest(
+      'Assistente desabilitado: informe sua chave de API de inteligência artificial nas configurações para habilitar o chat.',
+    );
+  }
 
   // Daqui em diante a resposta já está aberta: todo erro sai como evento, não como status.
   return eventStreamResponse<AssistantStreamEvent>(async (send, signal) => {
     try {
-      const [defaultYear, catalog] = await Promise.all([
-        parsed.data.year ?? getCurrentYear(),
-        loadModelCatalog(provider, apiKey),
-      ]);
+      const defaultYear = parsed.data.year ?? (await getCurrentYear());
+      const systemPrompt = buildBudgetSystemPrompt(defaultYear, customInstructions, todayInRioBranco());
+      const executeTool = createBudgetToolExecutor({ user: user!, defaultYear });
+
+      if (isAgent(provider)) {
+        const result = await runAgent({
+          userId: user!.id,
+          agent: provider,
+          model: requested,
+          effort,
+          systemPrompt,
+          messages,
+          tools: BUDGET_ASSISTANT_TOOLS,
+          executeTool,
+          onProgress: send,
+          signal,
+        });
+        const models = await agentModels(user!.id, provider).catch(() => []);
+        const response: AssistantChatResponse = {
+          reply: result.reply,
+          toolTrace: result.toolTrace,
+          usage: result.usage,
+          provider,
+          model: requested,
+          modelLabel:
+            [...AI_PROVIDERS[provider].models, ...models].find((option) => option.id === requested)?.label ?? requested,
+          year: defaultYear,
+          effort: effort ?? 'auto',
+        };
+        send({ type: 'done', response });
+        return;
+      }
+
+      const catalog = await loadModelCatalog(provider, apiKey);
       // Modelo que saiu do catálogo nem é tentado; os demais ficam de reserva para a falha.
       const replacements = catalog.live ? replacementsFor(requested, catalog.models).map((option) => option.id) : [];
       const retired = catalog.live && !isListed(requested, catalog.ids) && replacements.length > 0;
@@ -94,11 +126,11 @@ export async function POST(req: NextRequest) {
         model: model!,
         fallbackModels,
         apiKey,
-        systemPrompt: buildBudgetSystemPrompt(defaultYear, customInstructions, todayInRioBranco()),
+        systemPrompt,
         messages,
         effort,
         tools: BUDGET_ASSISTANT_TOOLS,
-        executeTool: createBudgetToolExecutor({ user: user!, defaultYear }),
+        executeTool,
         onProgress: (event) =>
           send(event.type === 'switch' ? { ...event, from: nameOf(event.from), to: nameOf(event.to) } : event),
         signal,

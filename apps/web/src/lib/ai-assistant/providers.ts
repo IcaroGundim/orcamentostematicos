@@ -1,4 +1,5 @@
 import type {
+  AiKeyProviderId,
   AiProviderId,
   AiReasoningEffort,
   AssistantToolDefinition,
@@ -75,7 +76,7 @@ export class AiProviderError extends Error {
 }
 
 export interface ProviderCallInput {
-  provider: AiProviderId;
+  provider: AiKeyProviderId;
   model: string;
   apiKey: string;
   systemPrompt: string;

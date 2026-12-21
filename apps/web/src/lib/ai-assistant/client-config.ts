@@ -1,6 +1,11 @@
 import {
+  AI_AGENT_IDS,
   AI_PROVIDERS,
+  isAgent,
   isReasoningEffort,
+  type AgentAccountDto,
+  type AiAgentId,
+  type AiKeyProviderId,
   type AiProviderId,
   type AiReasoningEffort,
 } from './types';
@@ -27,8 +32,12 @@ export const CHAT_FONT_FAMILY_OPTIONS: Array<{ id: ChatFontFamily; label: string
 
 export interface AssistantClientConfig {
   enabled: boolean;
+  /** Já disse "agora não" ao convite para ativar. */
+  inviteDismissed: boolean;
   activeProvider: AiProviderId;
-  apiKeys: Record<AiProviderId, string>;
+  apiKeys: Record<AiKeyProviderId, string>;
+  /** Assinaturas conectadas da última vez que o servidor disse; quem decide é ele, a cada pergunta. */
+  connectedAgents: AiAgentId[];
   models: Record<AiProviderId, string>;
   effort: AiReasoningEffort;
   customInstructions: string;
@@ -40,6 +49,7 @@ export interface AssistantClientConfig {
 export function defaultAssistantConfig(): AssistantClientConfig {
   return {
     enabled: false,
+    inviteDismissed: false,
     activeProvider: 'openai',
     apiKeys: {
       openai: '',
@@ -47,11 +57,15 @@ export function defaultAssistantConfig(): AssistantClientConfig {
       anthropic: '',
       openrouter: '',
     },
+    connectedAgents: [],
     models: {
       openai: AI_PROVIDERS.openai.defaultModel,
       gemini: AI_PROVIDERS.gemini.defaultModel,
       anthropic: AI_PROVIDERS.anthropic.defaultModel,
       openrouter: AI_PROVIDERS.openrouter.defaultModel,
+      'codex-cli': AI_PROVIDERS['codex-cli'].defaultModel,
+      'claude-cli': AI_PROVIDERS['claude-cli'].defaultModel,
+      'antigravity-cli': AI_PROVIDERS['antigravity-cli'].defaultModel,
     },
     effort: 'auto',
     customInstructions: '',
@@ -62,13 +76,10 @@ export function defaultAssistantConfig(): AssistantClientConfig {
 }
 
 function isProviderId(value: unknown): value is AiProviderId {
-  return (
-    value === 'openai' ||
-    value === 'gemini' ||
-    value === 'anthropic' ||
-    value === 'openrouter'
-  );
+  return typeof value === 'string' && Object.hasOwn(AI_PROVIDERS, value);
 }
+
+const savedModel = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 export function loadAssistantConfig(): AssistantClientConfig {
   const defaults = defaultAssistantConfig();
@@ -79,6 +90,7 @@ export function loadAssistantConfig(): AssistantClientConfig {
     const parsed = JSON.parse(raw) as Partial<AssistantClientConfig>;
     return {
       enabled: parsed.enabled === true,
+      inviteDismissed: parsed.inviteDismissed === true,
       activeProvider: isProviderId(parsed.activeProvider)
         ? parsed.activeProvider
         : defaults.activeProvider,
@@ -105,7 +117,9 @@ export function loadAssistantConfig(): AssistantClientConfig {
           typeof parsed.models?.openrouter === 'string' && parsed.models.openrouter.trim()
             ? parsed.models.openrouter.trim()
             : defaults.models.openrouter,
-      },
+        ...Object.fromEntries(AI_AGENT_IDS.map((id) => [id, savedModel(parsed.models?.[id]) ?? defaults.models[id]])),
+      } as Record<AiProviderId, string>,
+      connectedAgents: AI_AGENT_IDS.filter((id) => Array.isArray(parsed.connectedAgents) && parsed.connectedAgents.includes(id)),
       effort: isReasoningEffort(parsed.effort) ? parsed.effort : defaults.effort,
       customInstructions:
         typeof parsed.customInstructions === 'string'
@@ -131,16 +145,36 @@ export function loadAssistantConfig(): AssistantClientConfig {
 
 /**
  * Guarda (ou remove, com texto vazio) a chave de um provedor. A primeira chave salva já
- * passa a responder. Remover a que está em uso **não** passa para outro provedor: ele
+ * liga o assistente e passa a responder. Remover a que está em uso **não** passa para outro provedor: ele
  * pode ser pago, e essa escolha é da pessoa.
  */
-export function withApiKey(config: AssistantClientConfig, provider: AiProviderId, key: string): AssistantClientConfig {
+export function withApiKey(config: AssistantClientConfig, provider: AiKeyProviderId, key: string): AssistantClientConfig {
   const value = key.trim();
   return {
     ...config,
-    activeProvider: value && !hasActiveApiKey(config) ? provider : config.activeProvider,
+    enabled: config.enabled || (value !== '' && isUnconfigured(config)),
+    activeProvider: value && !isProviderReady(config) ? provider : config.activeProvider,
     apiKeys: { ...config.apiKeys, [provider]: value },
   };
+}
+
+/**
+ * Anota as assinaturas que o servidor confirmou. Vale a mesma regra das chaves: a primeira
+ * conexão liga o assistente e já responde, e perder a que está em uso não escolhe outra sozinha.
+ * Conta que o servidor não conseguiu verificar fica como estava: falha passageira não desconecta.
+ */
+export function withAccounts(config: AssistantClientConfig, accounts: AgentAccountDto[]): AssistantClientConfig {
+  const connectedAgents = accounts
+    .filter((item) => (item.problem ? config.connectedAgents.includes(item.agent) : item.connected))
+    .map((item) => item.agent);
+  if (connectedAgents.join() === config.connectedAgents.join()) return config;
+  const next = {
+    ...config,
+    connectedAgents,
+    enabled: config.enabled || (connectedAgents.length > 0 && isUnconfigured(config)),
+  };
+  const added = connectedAgents.find((id) => !config.connectedAgents.includes(id));
+  return added && !isProviderReady(next) ? { ...next, activeProvider: added } : next;
 }
 
 /** Põe um modelo em uso, com o provedor dele. */
@@ -188,14 +222,18 @@ export function subscribeOpenAssistantSettings(listener: () => void): () => void
   return () => window.removeEventListener(OPEN_SETTINGS_EVENT, listener);
 }
 
-export function getActiveApiKey(config: AssistantClientConfig): string {
-  return (config.apiKeys[config.activeProvider] ?? '').trim();
-}
+/** Chave a mandar com o pedido; nos agentes não há chave, a conta está no servidor. */
+export const apiKeyOf = (config: AssistantClientConfig, provider: AiProviderId): string =>
+  isAgent(provider) ? '' : config.apiKeys[provider].trim();
 
-export function hasActiveApiKey(config: AssistantClientConfig): boolean {
-  return getActiveApiKey(config).length > 0;
-}
+/** Nada conectado nem guardado: é a primeira vez, e não alguém que desligou o assistente. */
+export const isUnconfigured = (config: AssistantClientConfig): boolean =>
+  !(Object.keys(AI_PROVIDERS) as AiProviderId[]).some((id) => isProviderReady(config, id));
+
+/** Tem com que responder: chave guardada ou assinatura conectada. */
+export const isProviderReady = (config: AssistantClientConfig, provider: AiProviderId = config.activeProvider): boolean =>
+  isAgent(provider) ? config.connectedAgents.includes(provider) : apiKeyOf(config, provider) !== '';
 
 export function isAssistantEnabledAndReady(config: AssistantClientConfig): boolean {
-  return config.enabled && hasActiveApiKey(config);
+  return config.enabled && isProviderReady(config);
 }

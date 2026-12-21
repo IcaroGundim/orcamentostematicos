@@ -1,4 +1,32 @@
-export type AiProviderId = 'openai' | 'gemini' | 'anthropic' | 'openrouter';
+/** Provedores pagos por chave de API. */
+export type AiKeyProviderId = 'openai' | 'gemini' | 'anthropic' | 'openrouter';
+/** Programas oficiais que rodam no servidor com a assinatura de cada pessoa (`lib/ai-agents`). */
+export const AI_AGENT_IDS = ['codex-cli', 'claude-cli', 'antigravity-cli'] as const;
+export type AiAgentId = (typeof AI_AGENT_IDS)[number];
+export type AiProviderId = AiKeyProviderId | AiAgentId;
+
+export const isAgent = (provider: AiProviderId): provider is AiAgentId =>
+  (AI_AGENT_IDS as readonly string[]).includes(provider);
+
+/** Conexão em andamento: a pessoa abre `url` e digita `code` lá, ou traz de lá um código. */
+export interface AgentLoginDto {
+  /** `checking`: o código foi entregue e o laboratório ainda não respondeu. */
+  state: 'waiting' | 'checking' | 'error';
+  url: string | null;
+  code: string | null;
+  wantsCode: boolean;
+  message: string | null;
+}
+
+/** Situação da conta de quem está logado em um agente (`/api/assistant/agents`). */
+export interface AgentAccountDto {
+  agent: AiAgentId;
+  connected: boolean;
+  account: string | null;
+  login: AgentLoginDto | null;
+  /** Impede o uso e a conexão. */
+  problem: string | null;
+}
 
 export type AiReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
@@ -166,7 +194,7 @@ export const OPENROUTER_FALLBACK_MODELS: AiModelOption[] = [
   { id: 'upstage/solar-pro-4-contributor', label: 'Solar Pro 4 Contributor', group: 'Solar (Upstage)' },
 ];
 
-export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
+export const AI_PROVIDERS: { [Id in AiProviderId]: AiProviderMeta & { id: Id } } = {
   openai: {
     id: 'openai',
     label: 'OpenAI (GPT)',
@@ -217,9 +245,37 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     defaultModel: '~openai/gpt-mini-latest',
     models: OPENROUTER_FALLBACK_MODELS,
   },
+  'codex-cli': {
+    id: 'codex-cli',
+    label: 'Assinatura ChatGPT',
+    shortLabel: 'ChatGPT',
+    keyPlaceholder: '',
+    keyDocsUrl: '',
+    defaultModel: 'auto',
+    models: [{ id: 'auto', label: 'ChatGPT, padrão do plano', evergreen: true }],
+  },
+  'claude-cli': {
+    id: 'claude-cli',
+    label: 'Assinatura Claude',
+    shortLabel: 'Claude',
+    keyPlaceholder: '',
+    keyDocsUrl: '',
+    defaultModel: 'auto',
+    models: [{ id: 'auto', label: 'Claude, padrão do plano', evergreen: true }],
+  },
+  'antigravity-cli': {
+    id: 'antigravity-cli',
+    label: 'Assinatura Antigravity',
+    shortLabel: 'Antigravity',
+    keyPlaceholder: '',
+    keyDocsUrl: '',
+    defaultModel: 'auto',
+    models: [{ id: 'auto', label: 'Antigravity, padrão do plano', evergreen: true, supportsReasoning: false }],
+  },
 };
 
-export const AI_PROVIDER_LIST: AiProviderMeta[] = [
+/** Os provedores por chave; os agentes dependem do que o servidor liberou. */
+export const AI_PROVIDER_LIST: Array<AiProviderMeta & { id: AiKeyProviderId }> = [
   AI_PROVIDERS.openrouter,
   AI_PROVIDERS.anthropic,
   AI_PROVIDERS.openai,

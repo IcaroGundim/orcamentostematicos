@@ -5,12 +5,23 @@ import { useRef, useState } from 'react';
 import {
   CHAT_FONT_FAMILY_OPTIONS,
   CHAT_FONT_SIZE_OPTIONS,
-  hasActiveApiKey,
+  isProviderReady,
   withApiKey,
   type AssistantClientConfig,
 } from '@/lib/ai-assistant/client-config';
-import { AI_PROVIDERS, AI_PROVIDER_LIST, type AiProviderId } from '@/lib/ai-assistant/types';
+import { labOf } from '@/lib/ai-assistant/model-lab';
+import {
+  AI_PROVIDERS,
+  AI_PROVIDER_LIST,
+  isAgent,
+  type AgentAccountDto,
+  type AiAgentId,
+  type AiKeyProviderId,
+  type AiProviderId,
+} from '@/lib/ai-assistant/types';
 import styles from './assistant.module.css';
+import type { OnAgentAction } from './connect-guide';
+import { LabIcon } from './lab-icon';
 
 type TestState = { status: 'running' } | { status: 'ok'; seconds: number } | { status: 'error'; message: string };
 
@@ -21,7 +32,13 @@ export interface AssistantSettingsProps {
   provider: AiProviderId;
   onProvider: (provider: AiProviderId) => void;
   /** Testa a chave com o modelo escolhido; devolve quanto demorou, em segundos. */
-  onTest: (provider: AiProviderId, key: string) => Promise<number>;
+  onTest: (provider: AiKeyProviderId, key: string) => Promise<number>;
+  /** Assinaturas que este servidor aceita; vazio quando nenhuma foi liberada. */
+  accounts: AgentAccountDto[];
+  onAccountAction: OnAgentAction;
+  onConnect: (agent: AiAgentId) => void;
+  /** Passa a responder com uma assinatura já conectada. */
+  onUse: (agent: AiAgentId) => void;
 }
 
 function Switch({ checked, onChange, labelledBy }: { checked: boolean; onChange: (next: boolean) => void; labelledBy: string }) {
@@ -69,7 +86,12 @@ function Choices<T extends string>({
 }
 
 /** Campo da chave. Montado de novo a cada provedor (`key`), então o rascunho não vaza de um para outro. */
-function KeyField({ config, onChange, provider, onTest }: Omit<AssistantSettingsProps, 'onProvider'>) {
+function KeyField({
+  config,
+  onChange,
+  provider,
+  onTest,
+}: Pick<AssistantSettingsProps, 'config' | 'onChange' | 'onTest'> & { provider: AiKeyProviderId }) {
   const meta = AI_PROVIDERS[provider];
   const saved = config.apiKeys[provider];
   const [draft, setDraft] = useState(saved);
@@ -173,17 +195,101 @@ function KeyField({ config, onChange, provider, onTest }: Omit<AssistantSettings
   );
 }
 
-export function AssistantSettings({ config, onChange, provider, onProvider, onTest }: AssistantSettingsProps) {
-  const statusOf = (id: AiProviderId) =>
-    !config.apiKeys[id] ? 'Sem chave' : id === config.activeProvider ? 'Em uso' : 'Chave salva';
+function AccountRow({
+  account,
+  inUse,
+  onAction,
+  onConnect,
+  onUse,
+}: { account: AgentAccountDto; inUse: boolean; onAction: OnAgentAction } & Pick<AssistantSettingsProps, 'onConnect' | 'onUse'>) {
+  const { agent, connected, problem } = account;
+  const { shortLabel } = AI_PROVIDERS[agent];
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function disconnect() {
+    setLeaving(true);
+    setError(null);
+    await onAction(agent, 'disconnect').catch(() => setError('Não foi possível desconectar. Tente de novo.'));
+    setLeaving(false);
+  }
+
+  return (
+    <div>
+      <LabIcon lab={labOf(agent, '')!} />
+      <span>
+        <b>{shortLabel}</b>
+        <small className={error ? styles.bad : undefined}>
+          {error ?? problem ?? (connected ? [inUse ? 'Em uso' : 'Conectada', account.account].filter(Boolean).join(', ') : 'Não conectada')}
+        </small>
+      </span>
+      {connected ? (
+        <span className={styles.accountActions}>
+          {!inUse && (
+            <button type="button" className={styles.link} onClick={() => onUse(agent)}>
+              Usar
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.remove}
+            disabled={leaving}
+            aria-label={`Desconectar o ${shortLabel}`}
+            onClick={() => void disconnect()}
+          >
+            {leaving ? 'Saindo…' : 'Desconectar'}
+          </button>
+        </span>
+      ) : (
+        !problem && (
+          <button type="button" className={styles.connect} aria-label={`Conectar o ${shortLabel}`} onClick={() => onConnect(agent)}>
+            Conectar
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
+export function AssistantSettings({
+  config,
+  onChange,
+  provider: chosen,
+  onProvider,
+  onTest,
+  accounts,
+  onAccountAction,
+  onConnect,
+  onUse,
+}: AssistantSettingsProps) {
+  const provider = isAgent(chosen) ? 'openrouter' : chosen;
+  const statusOf = (id: AiKeyProviderId) =>
+    !isProviderReady(config, id) ? 'Sem chave' : id === config.activeProvider ? 'Em uso' : 'Chave salva';
   const set = (patch: Partial<AssistantClientConfig>) => onChange((current) => ({ ...current, ...patch }));
 
   return (
     <div className={styles.settings}>
       <h2>Configurações</h2>
       <div>
-        <section>
-          <h3 className={styles.heading}>Chaves de acesso</h3>
+        {accounts.length > 0 && (
+          <section>
+            <h3 className={styles.heading}>Suas assinaturas</h3>
+            <div className={styles.accounts}>
+              {accounts.map((item) => (
+                <AccountRow
+                  key={item.agent}
+                  account={item}
+                  inUse={item.connected && item.agent === config.activeProvider}
+                  onAction={onAccountAction}
+                  onConnect={onConnect}
+                  onUse={onUse}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+        <details className={styles.advanced} open={accounts.length === 0 || !isAgent(chosen)}>
+          <summary>Chaves de API</summary>
           <div className={styles.keys}>
             {AI_PROVIDER_LIST.map((item) => (
               <button key={item.id} type="button" aria-pressed={item.id === provider} onClick={() => onProvider(item.id)}>
@@ -192,8 +298,8 @@ export function AssistantSettings({ config, onChange, provider, onProvider, onTe
               </button>
             ))}
           </div>
-        </section>
-        <KeyField key={provider} config={config} onChange={onChange} provider={provider} onTest={onTest} />
+          <KeyField key={provider} config={config} onChange={onChange} provider={provider} onTest={onTest} />
+        </details>
       </div>
       <div>
         <section>
@@ -203,9 +309,11 @@ export function AssistantSettings({ config, onChange, provider, onProvider, onTe
               <small>
                 {!config.enabled
                   ? 'O botão não aparece nas telas.'
-                  : hasActiveApiKey(config)
+                  : isProviderReady(config)
                     ? 'O botão aparece no canto da tela.'
-                    : 'Falta uma chave para começar a usar.'}
+                    : accounts.length > 0
+                      ? 'Conecte uma assinatura para começar a usar.'
+                      : 'Falta uma chave para começar a usar.'}
               </small>
             </span>
             <Switch checked={config.enabled} onChange={(enabled) => set({ enabled })} labelledBy="assistant-enabled" />

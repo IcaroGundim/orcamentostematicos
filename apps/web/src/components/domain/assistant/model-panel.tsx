@@ -7,6 +7,8 @@ import { AI_LABS, labOf, type AiLab } from '@/lib/ai-assistant/model-lab';
 import {
   AI_PROVIDERS,
   AI_PROVIDER_LIST,
+  isAgent,
+  type AiAgentId,
   type AiModelOption,
   type AiProviderId,
   type ModelCatalogDto,
@@ -32,7 +34,9 @@ export interface ModelPanelProps {
   title: string;
   provider: AiProviderId;
   onProvider: (provider: AiProviderId) => void;
-  hasKey: (provider: AiProviderId) => boolean;
+  isReady: (provider: AiProviderId) => boolean;
+  /** Assinaturas que este servidor aceita. */
+  agents: AiAgentId[];
   catalog: ModelCatalogDto;
   /** Modelo que está valendo neste provedor, se for o provedor em uso. */
   current: string | null;
@@ -52,7 +56,8 @@ export function ModelPanel({
   title,
   provider,
   onProvider,
-  hasKey,
+  isReady,
+  agents,
   catalog,
   current,
   retired,
@@ -69,7 +74,7 @@ export function ModelPanel({
   const searchRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const name = AI_PROVIDERS[provider].shortLabel;
-  const ready = hasKey(provider);
+  const ready = isReady(provider);
 
   useEffect(() => searchRef.current?.focus(), []);
 
@@ -93,7 +98,7 @@ export function ModelPanel({
   });
   const groups = new Map<string, AiModelOption[]>();
   for (const model of visible) {
-    const group = model.group ?? (catalog.live ? 'Disponíveis para a sua chave' : 'Modelos conhecidos');
+    const group = model.group ?? (!catalog.live ? 'Modelos conhecidos' : isAgent(provider) ? 'Incluídos na sua assinatura' : 'Disponíveis para a sua chave');
     groups.set(group, [...(groups.get(group) ?? []), model]);
   }
   const hasPrices = catalog.models.some((model) => model.price);
@@ -147,7 +152,7 @@ export function ModelPanel({
       </div>
 
       <div className={styles.providers}>
-        {AI_PROVIDER_LIST.map((item) => (
+        {[...agents.map((id) => AI_PROVIDERS[id]), ...AI_PROVIDER_LIST].map((item) => (
           <button
             key={item.id}
             type="button"
@@ -155,7 +160,7 @@ export function ModelPanel({
             onClick={() => switchProvider(item.id)}
           >
             {item.id !== 'openrouter' && <LabIcon lab={labOf(item.id, '')!} />}
-            {item.shortLabel}
+            {isAgent(item.id) ? item.label : item.shortLabel}
           </button>
         ))}
       </div>
@@ -278,9 +283,11 @@ export function ModelPanel({
         </>
       ) : (
         <p className={styles.empty}>
-          Para usar um modelo do {name}, guarde antes a sua chave.{' '}
+          {isAgent(provider)
+            ? `Para usar a cota do seu plano, conecte antes a sua conta do ${name}.`
+            : `Para usar um modelo do ${name}, guarde antes a sua chave.`}{' '}
           <button type="button" onClick={() => onNeedKey(provider)}>
-            Informar a chave
+            {isAgent(provider) ? 'Conectar agora' : 'Informar a chave'}
           </button>
         </p>
       )}

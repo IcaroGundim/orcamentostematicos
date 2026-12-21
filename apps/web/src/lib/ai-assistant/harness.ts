@@ -2,7 +2,7 @@ import { AiProviderError, callAiProvider, type ProviderCallInput } from './provi
 import { isFreeModelId } from './model-fallback';
 import { serializeToolOutput } from './tool-output';
 import type {
-  AiProviderId,
+  AiKeyProviderId,
   AiReasoningEffort,
   AssistantProgressEvent,
   AssistantToolDefinition,
@@ -20,7 +20,7 @@ export interface ToolExecutionOutput {
 }
 
 export interface RunHarnessOptions {
-  provider: AiProviderId;
+  provider: AiKeyProviderId;
   model: string;
   /** Modelos para assumir, em ordem, se o escolhido não existir mais ou (gratuito) estiver lotado. */
   fallbackModels?: string[];
