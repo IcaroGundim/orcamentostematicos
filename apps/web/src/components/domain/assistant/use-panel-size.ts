@@ -1,0 +1,102 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+
+export interface PanelSize {
+  width: number;
+  height: number;
+}
+
+export type PanelEdge = 'left' | 'top' | 'corner';
+
+const STORAGE_KEY = 'otac-ai-assistant-panel-size';
+const DEFAULT: PanelSize = { width: 430, height: 640 };
+const EXPANDED: PanelSize = { width: 900, height: 780 };
+const MIN: PanelSize = { width: 360, height: 420 };
+/** Folga até as bordas da janela do navegador, dos dois lados. */
+const MARGIN = 48;
+/** Quanto cada toque de seta muda. */
+const KEY_STEP = 40;
+
+const clamp = (size: PanelSize): PanelSize => ({
+  width: Math.max(MIN.width, Math.min(size.width, window.innerWidth - MARGIN)),
+  height: Math.max(MIN.height, Math.min(size.height, window.innerHeight - MARGIN)),
+});
+
+function saved(): PanelSize {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<PanelSize> | null;
+    if (Number.isFinite(raw?.width) && Number.isFinite(raw?.height)) return raw as PanelSize;
+  } catch {
+    // tamanho guardado ilegível: vale o padrão
+  }
+  return DEFAULT;
+}
+
+/** Tamanho da janela do canto: puxa pela borda, amplia com um botão e fica guardado no navegador. */
+export function usePanelSize() {
+  /** O que a pessoa escolheu; o que cabe na tela é calculado à parte, para voltar ao aumentar a janela. */
+  const [wanted, setWanted] = useState(DEFAULT);
+  const [size, setSize] = useState(DEFAULT);
+  const [dragging, setDragging] = useState(false);
+  const before = useRef<PanelSize | null>(null);
+
+  useEffect(() => setWanted(saved()), []);
+  useEffect(() => {
+    const fit = () => setSize(clamp(wanted));
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [wanted]);
+
+  const keep = useCallback((next: PanelSize) => {
+    setWanted(next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // sem armazenamento, o tamanho vale até recarregar
+    }
+  }, []);
+
+  const expanded = wanted.width >= EXPANDED.width;
+
+  function toggle() {
+    if (!expanded) before.current = wanted;
+    keep(expanded ? (before.current ?? DEFAULT) : EXPANDED);
+  }
+
+  /** O canto de baixo à direita é fixo: puxar para a esquerda ou para cima aumenta. */
+  function startDrag(edge: PanelEdge, event: ReactPointerEvent<HTMLElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const from = { x: event.clientX, y: event.clientY, ...size };
+    let latest = size;
+    handle.setPointerCapture(event.pointerId);
+    setDragging(true);
+    const move = (moved: PointerEvent) => {
+      latest = clamp({
+        width: edge === 'top' ? from.width : from.width + from.x - moved.clientX,
+        height: edge === 'left' ? from.height : from.height + from.y - moved.clientY,
+      });
+      setSize(latest);
+    };
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      setDragging(false);
+      if (latest !== size) keep(latest); // só clicar não muda o que estava guardado
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('lostpointercapture', end, { once: true });
+  }
+
+  /** As setas movem o canto de cima, como o arraste. */
+  function resizeByKey(event: ReactKeyboardEvent) {
+    const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    keep(clamp({ width: size.width + step[0]! * KEY_STEP, height: size.height + step[1]! * KEY_STEP }));
+  }
+
+  return { size, dragging, expanded, toggle, startDrag, resizeByKey, reset: () => keep(DEFAULT) };
+}

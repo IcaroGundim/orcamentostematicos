@@ -268,6 +268,23 @@ export interface AssistantChatResponse {
   effort?: AiReasoningEffort;
 }
 
+/** O que o assistente está fazendo, na ordem em que acontece. `id` liga o começo ao fim. */
+export type AssistantProgressEvent =
+  /** Começou uma rodada com o modelo. `closing`: só pode concluir, sem novas consultas. */
+  | { type: 'thinking'; id: string; closing: boolean }
+  /** O modelo respondeu a rodada (`ok: false`: demorou demais ou falhou). */
+  | { type: 'thought'; id: string; ok: boolean; durationMs: number; text?: string; reasoning?: string }
+  | { type: 'tool-start'; id: string; name: string; label: string; args: Record<string, unknown> }
+  | { type: 'tool-end'; id: string; ok: boolean; durationMs: number; summary?: string }
+  /** Outro modelo assumiu. O servidor manda os nomes, não os códigos. */
+  | { type: 'switch'; from: string; to: string; reason: 'retired' | 'busy' };
+
+/** Uma linha da resposta de `POST /api/assistant/chat` (JSON por linha). */
+export type AssistantStreamEvent =
+  | AssistantProgressEvent
+  | { type: 'done'; response: AssistantChatResponse }
+  | { type: 'error'; message: string };
+
 export interface JsonSchemaProperty {
   type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
   description: string;
@@ -302,6 +319,8 @@ export type HarnessMessage =
 export interface ProviderTurnResult {
   text: string;
   toolCalls: HarnessToolCall[];
+  /** Raciocínio que o provedor aceitou mostrar. É para a tela, não faz parte da resposta. */
+  reasoning?: string;
   usage?: AssistantUsage;
   /**
    * A resposta no formato do provedor, para voltar intacta na rodada seguinte: modelos

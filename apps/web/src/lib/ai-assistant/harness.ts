@@ -4,6 +4,7 @@ import { serializeToolOutput } from './tool-output';
 import type {
   AiProviderId,
   AiReasoningEffort,
+  AssistantProgressEvent,
   AssistantToolDefinition,
   AssistantUsage,
   ChatTurnMessage,
@@ -35,6 +36,10 @@ export interface RunHarnessOptions {
   timeBudgetMs?: number;
   callProvider?: (input: ProviderCallInput) => Promise<ProviderTurnResult>;
   now?: () => number;
+  /** Acompanha o trabalho enquanto ele acontece. */
+  onProgress?: (event: AssistantProgressEvent) => void;
+  /** Quem perguntou desistiu: para na próxima oportunidade. */
+  signal?: AbortSignal;
 }
 
 export interface RunHarnessResult {
@@ -48,11 +53,11 @@ export interface RunHarnessResult {
 
 const DEFAULT_MAX_STEPS = 8;
 const DEFAULT_MAX_TOOL_PAYLOAD_CHARS = 24_000;
-/** A resposta sai de uma vez só: além disso, navegador e proxies podem desistir de esperar. */
-const DEFAULT_TIME_BUDGET_MS = 85_000;
-const MAX_CALL_MS = 45_000;
+/** O andamento sai aos poucos e quem pergunta pode parar: dá para esperar o esforço máximo. */
+const DEFAULT_TIME_BUDGET_MS = 240_000;
+const MAX_CALL_MS = 120_000;
 /** Tempo guardado para o modelo escrever a conclusão, aconteça o que acontecer antes. */
-const FINAL_CALL_RESERVE_MS = 30_000;
+const finalCallReserve = (budget: number) => Math.min(60_000, Math.max(30_000, budget / 4));
 /** Menos que isto não dá para uma rodada de consulta: melhor concluir. */
 const MIN_QUERY_CALL_MS = 12_000;
 
@@ -71,8 +76,10 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
   const maxPayload = options.maxToolPayloadChars ?? DEFAULT_MAX_TOOL_PAYLOAD_CHARS;
   const timeBudget = options.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS;
+  const finalReserve = finalCallReserve(timeBudget);
   const invokeProvider = options.callProvider ?? callAiProvider;
   const now = options.now ?? Date.now;
+  const report = options.onProgress ?? (() => {});
   const toolLabels = new Map(options.tools.map((t) => [t.name, t.label]));
   const startedAt = now();
 
@@ -86,19 +93,18 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
   /** Consultas já respondidas com sucesso nesta pergunta. */
   const answered = new Set<string>();
 
-  async function runTool(call: HarnessToolCall): Promise<{ traceItem: ToolTraceItem; message: HarnessMessage }> {
+  async function runTool(call: HarnessToolCall, id: string): Promise<{ traceItem: ToolTraceItem; message: HarnessMessage }> {
     const callStartedAt = now();
-    const finish = (ok: boolean, content: string, summary?: string) => ({
-      traceItem: {
-        name: call.name,
-        label: toolLabels.get(call.name) ?? call.name,
-        args: call.args,
-        durationMs: now() - callStartedAt,
-        ok,
-        summary,
-      },
-      message: { role: 'tool' as const, toolCallId: call.id, name: call.name, content },
-    });
+    const label = toolLabels.get(call.name) ?? call.name;
+    report({ type: 'tool-start', id, name: call.name, label, args: call.args });
+    const finish = (ok: boolean, content: string, summary?: string) => {
+      const durationMs = now() - callStartedAt;
+      report({ type: 'tool-end', id, ok, durationMs, summary });
+      return {
+        traceItem: { name: call.name, label, args: call.args, durationMs, ok, summary },
+        message: { role: 'tool' as const, toolCallId: call.id, name: call.name, content },
+      };
+    };
 
     const key = callKey(call);
     if (answered.has(key)) {
@@ -123,12 +129,19 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
   let switchedBecause: RunHarnessResult['switchedBecause'];
   const fallbacks = [...(options.fallbackModels ?? [])];
   let outOfTime = false;
+  /** Conta também as rodadas repetidas: os ids dos provedores se repetem de uma para outra. */
+  let round = 0;
   for (let step = 0; step < maxSteps; step += 1) {
+    options.signal?.throwIfAborted();
     const remaining = timeBudget - (now() - startedAt);
     const isFinalStep =
-      outOfTime || step === maxSteps - 1 || remaining < FINAL_CALL_RESERVE_MS + MIN_QUERY_CALL_MS;
+      outOfTime || step === maxSteps - 1 || remaining < finalReserve + MIN_QUERY_CALL_MS;
     if (isFinalStep && toolTrace.length > 0) history.push({ role: 'user', content: FINAL_STEP_NOTE });
 
+    round += 1;
+    const thinkingId = `m${round}`;
+    const thinkingSince = now();
+    report({ type: 'thinking', id: thinkingId, closing: isFinalStep });
     let turn: ProviderTurnResult;
     try {
       turn = await invokeProvider({
@@ -142,18 +155,23 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
         tools: options.tools,
         toolChoice: isFinalStep ? 'none' : 'auto',
         effort: options.effort,
+        signal: options.signal,
         timeoutMs: Math.min(
           MAX_CALL_MS,
-          isFinalStep ? Math.max(FINAL_CALL_RESERVE_MS, remaining) : remaining - FINAL_CALL_RESERVE_MS,
+          isFinalStep ? Math.max(finalReserve, remaining) : remaining - finalReserve,
         ),
       });
     } catch (error) {
+      report({ type: 'thought', id: thinkingId, ok: false, durationMs: now() - thinkingSince });
+      options.signal?.throwIfAborted();
       const reason = error instanceof AiProviderError ? error.reason : undefined;
       // Lotação passa, e trocar um modelo pago por outro muda o custo: só o gratuito troca.
       const canSwitch = reason === 'model' || (reason === 'busy' && isFreeModelId(model));
       if (canSwitch && fallbacks.length > 0) {
+        const from = model;
         model = fallbacks.shift()!;
         switchedBecause = reason as 'model' | 'busy';
+        report({ type: 'switch', from, to: model, reason: reason === 'busy' ? 'busy' : 'retired' });
         // O raciocínio assinado é de outro modelo e seria recusado; o que ele consultou fica.
         for (const message of history) {
           if (message.role === 'assistant') delete message.providerContent;
@@ -175,7 +193,18 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
       usage.outputTokens += turn.usage.outputTokens;
     }
 
-    if (turn.toolCalls.length === 0 || isFinalStep) {
+    const concluded = turn.toolCalls.length === 0 || isFinalStep;
+    report({
+      type: 'thought',
+      id: thinkingId,
+      ok: true,
+      durationMs: now() - thinkingSince,
+      // Na conclusão, o texto é a própria resposta e chega com ela.
+      text: concluded ? undefined : turn.text || undefined,
+      reasoning: turn.reasoning,
+    });
+
+    if (concluded) {
       return {
         reply:
           turn.text ||
@@ -194,7 +223,9 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
       providerContent: turn.providerContent,
     });
 
-    const executions = await Promise.all(turn.toolCalls.map(runTool));
+    const executions = await Promise.all(
+      turn.toolCalls.map((call, index) => runTool(call, `c${round}-${index + 1}`)),
+    );
     for (const item of executions) {
       toolTrace.push(item.traceItem);
       history.push(item.message);

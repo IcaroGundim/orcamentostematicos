@@ -1,8 +1,18 @@
 'use client';
 
-import { ArrowUpIcon, ChevronUpIcon, EraserIcon, PlusIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
+import {
+  ArrowLeftIcon,
+  ArrowUpIcon,
+  ChevronUpIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+  SquareIcon,
+  XIcon,
+} from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   CHAT_FONT_FAMILY_OPTIONS,
   CHAT_FONT_SIZE_OPTIONS,
@@ -17,31 +27,41 @@ import {
 } from '@/lib/ai-assistant/client-config';
 import {
   chatHistory,
+  interruptTurn,
+  isPending,
   noticeBefore,
   upcomingModel,
   type AssistantTurn,
   type ModelRef,
   type SwitchNotice,
 } from '@/lib/ai-assistant/conversation';
+import { readEventStream } from '@/lib/ai-assistant/event-stream';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
+import { labOf } from '@/lib/ai-assistant/model-lab';
 import {
   AI_PROVIDERS,
   type AiModelOption,
   type AiProviderId,
-  type AssistantChatResponse,
+  type AssistantStreamEvent,
   type ModelCatalogDto,
   type ToolTraceItem,
 } from '@/lib/ai-assistant/types';
-import { api } from '@/lib/api';
+import { describeQuery } from '@/lib/ai-assistant/query-label';
+import { applyProgress, firstSteps, formatDuration } from '@/lib/ai-assistant/work-log';
+import { api, apiResponse } from '@/lib/api';
 import { AnswerBody } from './answer-body';
 import { AssistantSettings } from './assistant-settings';
 import styles from './assistant.module.css';
 import { EffortPill } from './effort-pill';
+import { LabIcon } from './lab-icon';
 import { ModelPanel } from './model-panel';
+import { usePanelSize } from './use-panel-size';
+import { WorkSteps } from './work-steps';
 
 type View = 'home' | 'chat' | 'config';
 
 const MAX_QUESTION = 8000;
+const CONNECTION_LOST = 'A conexão caiu antes de a resposta ficar pronta. Tente de novo.';
 
 const topics = (year: number | null): Array<[string, string[]]> => [
   [
@@ -67,6 +87,21 @@ const builtInCatalog = (provider: AiProviderId): ModelCatalogDto => ({
 /** Distância do topo do conteúdo, em pixels da tela: vale também com o texto ampliado. */
 const topWithin = (body: HTMLElement, element: Element) =>
   element.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+
+const stillMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+
+/** Segura o último valor na tela por `ms` depois que ele some, para a saída poder ser animada. */
+function useLinger<T>(value: T | null, ms: number): { shown: T | null; leaving: boolean } {
+  const [held, setHeld] = useState(value);
+  if (value !== null && value !== held) setHeld(value);
+  useEffect(() => {
+    if (value !== null || held === null) return;
+    const timer = setTimeout(() => setHeld(null), ms);
+    return () => clearTimeout(timer);
+  }, [value, held, ms]);
+  return { shown: value ?? held, leaving: value === null && held !== null };
+}
 
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -94,14 +129,20 @@ function Source({ trace }: { trace: ToolTraceItem[] }) {
   const names = [...new Set(trace.map((item) => item.label))];
   return (
     <details className={styles.source}>
-      <summary>Fonte: {names.join(', ')}</summary>
+      <summary>
+        Fonte: {names.join(', ')} ({trace.length === 1 ? '1 consulta' : `${trace.length} consultas`})
+      </summary>
       <ul>
-        {trace.map((item, i) => (
-          <li key={i}>
-            <b>{item.label}</b>
-            {item.summary ? `: ${item.summary}` : ''}
-          </li>
-        ))}
+        {trace.map((item, i) => {
+          const searched = describeQuery(item.args);
+          return (
+            <li key={i}>
+              <b>{item.label}</b>
+              {searched && ` (${searched})`}
+              {item.summary ? `: ${item.summary}` : ''}
+            </li>
+          );
+        })}
       </ul>
     </details>
   );
@@ -112,7 +153,8 @@ export interface BudgetAssistantProps {
 }
 
 /**
- * Assistente do orçamento: botão no canto, conversa, troca de modelo e configurações.
+ * Assistente do orçamento: janela no canto, que não cobre nem trava a página, com a
+ * conversa, a troca de modelo e as configurações. Cresce a partir do próprio botão.
  * As configurações abrem por `requestOpenAssistantSettings()` mesmo sem chave e com o
  * assistente desligado — é por elas que se liga.
  */
@@ -123,6 +165,12 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const [view, setView] = useState<View>('home');
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
   const [current, setCurrent] = useState(0);
+  /** Conversa trocada por uma nova; dá para voltar a ela pelo início. */
+  const [previous, setPrevious] = useState<AssistantTurn[] | null>(null);
+  /** Resposta que acabou de chegar: só ela entra animada. */
+  const [fresh, setFresh] = useState<string | null>(null);
+  /** Como terminou a pergunta com a janela fechada; o botão avisa. */
+  const [unseen, setUnseen] = useState<'answer' | 'error' | null>(null);
   const [input, setInput] = useState('');
   const [catalogs, setCatalogs] = useState<Partial<Record<AiProviderId, ModelCatalogDto>>>({});
   const [refreshing, setRefreshing] = useState<AiProviderId | null>(null);
@@ -130,7 +178,19 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const [picking, setPicking] = useState<{ provider: AiProviderId; redo: string | null } | null>(null);
   const [keyProvider, setKeyProvider] = useState<AiProviderId>('openrouter');
 
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const panel = usePanelSize();
+  const pickPanel = useLinger(picking, 200);
+
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const turning = useRef(false);
+  /** De onde a pergunta saiu (campo ou sugestão), para ela viajar até o lugar dela. */
+  const originRef = useRef<DOMRect | null>(null);
+  /** A leitura está no fim: a etapa nova pode puxar a rolagem. */
+  const following = useRef(true);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const wasOpen = useRef(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -141,7 +201,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
 
   const ready = isAssistantEnabledAndReady(config);
   const shown: View = ready ? view : 'config';
-  const sending = turns.some((turn) => !turn.answer && !turn.error);
+  const sending = turns.some(isPending);
+  const zoom = CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === config.fontSize)?.zoom ?? 1;
 
   /* ── Configuração ── */
   const change = useCallback((update: (config: AssistantClientConfig) => AssistantClientConfig) => {
@@ -202,6 +263,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     : null;
   const inUse = retired?.to ? { provider, id: retired.to.id, label: retired.to.label } : selected;
   const inUseOption = optionOf(inUse.provider, inUse.id);
+  const inUseLab = labOf(inUse.provider, inUse.id);
 
   const listProvider = picking?.provider ?? provider;
   const listKey = config.apiKeys[listProvider];
@@ -210,19 +272,23 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   }, [open, listProvider, listKey, loadCatalog]);
 
   /* ── Abrir e fechar ── */
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-    // O navegador devolve o foco a quem abriu; o botão do canto estava escondido e fica de fora.
-    if (!open && wasOpen.current && document.activeElement === document.body) launcherRef.current?.focus();
-    wasOpen.current = open;
-  }, [open, mounted]);
+  // A janela fechada tem o tamanho exato do botão, que muda com o texto dele.
+  useLayoutEffect(() => {
+    const launcher = launcherRef.current;
+    shellRef.current?.style.setProperty('--botao', `${launcher?.offsetWidth ?? 54}px`);
+  });
 
   useEffect(() => {
-    if (open && shown !== 'config') inputRef.current?.focus();
+    if (!open && wasOpen.current) launcherRef.current?.focus();
+    if (open) setUnseen(null);
+    wasOpen.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    if (open && shown !== 'config') inputRef.current?.focus({ preventScroll: true });
   }, [open, shown]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   function closePanel() {
     setPicking(null);
@@ -244,16 +310,42 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     const body = bodyRef.current;
     if (!body || shown !== 'chat' || performance.now() < quietUntil.current) return;
     const atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 4;
+    following.current = body.scrollTop + body.clientHeight >= body.scrollHeight - 60;
     const tops = [...body.querySelectorAll('[data-turn]')].map((turn) => topWithin(body, turn));
     const reached = tops.filter((top) => top <= body.scrollTop + 120).length - 1;
     setCurrent(atEnd ? tops.length - 1 : Math.max(0, reached));
   }
 
-  const settled = turns.filter((turn) => turn.answer || turn.error).length;
+  const settled = turns.filter((turn) => !isPending(turn)).length;
   useLayoutEffect(() => {
-    if (open && shown === 'chat') scrollToTurn(current);
+    if (!open || shown !== 'chat') return;
+    scrollToTurn(current);
+    const origin = originRef.current;
+    originRef.current = null;
+    const title = bodyRef.current?.querySelector<HTMLElement>(`[data-turn="${current}"] h2`);
+    if (!origin || !title || stillMotion()) return;
+    const place = title.getBoundingClientRect();
+    title.animate(
+      [
+        {
+          transform: `translate(${(origin.left - place.left) / zoom}px, ${(origin.top - place.top) / zoom}px) scale(0.76)`,
+          opacity: 0.4,
+        },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: 420, easing: EASE_OUT },
+    );
     // Só quando chega pergunta ou resposta, ou quando a conversa volta à tela.
   }, [open, shown, turns.length, settled, scrollToTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** A etapa nova aparece sozinha, a menos que a pessoa tenha subido para reler algo. */
+  const running = turns.find(isPending)?.work?.steps;
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!running || !body || !following.current || body.scrollHeight <= body.clientHeight) return;
+    quietUntil.current = performance.now() + 500;
+    body.scrollTo({ top: body.scrollHeight, behavior: stillMotion() ? 'auto' : 'smooth' });
+  }, [running]);
 
   /* ── Perguntar ── */
   async function ask(question: string, using: ModelRef = selected, options: { replacing?: string; history?: AssistantTurn[] } = {}) {
@@ -263,15 +355,26 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
 
     const before = turns.filter((turn) => turn.id !== options.replacing);
     const id = newId();
-    setTurns([...before, { id, question: text, requested: using }]);
+    const startedAt = Date.now();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    following.current = true;
+    setTurns([...before, { id, question: text, requested: using, work: { startedAt, steps: firstSteps(startedAt) } }]);
     setCurrent(before.length);
     setView('chat');
-    const finish = (result: Partial<AssistantTurn>) =>
-      setTurns((all) => all.map((turn) => (turn.id === id ? { ...turn, ...result } : turn)));
+    const patch = (change: (turn: AssistantTurn) => AssistantTurn) =>
+      setTurns((all) => all.map((turn) => (turn.id === id ? change(turn) : turn)));
+    let ended = false;
+    const end = (outcome: 'answer' | 'error', change: (turn: AssistantTurn) => AssistantTurn) => {
+      ended = true;
+      patch(change);
+      if (!openRef.current) setUnseen(outcome);
+    };
     try {
-      const response = await api<AssistantChatResponse>('/assistant/chat', {
+      const response = await apiResponse('/assistant/chat', {
         method: 'POST',
         headers: { 'x-ai-api-key': key },
+        signal: abort.signal,
         body: JSON.stringify({
           provider: using.provider,
           model: using.id,
@@ -281,22 +384,88 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           messages: chatHistory(options.history ?? before, text),
         }),
       });
-      finish({
-        answer: {
-          content: response.reply,
-          trace: response.toolTrace,
-          model: { provider: response.provider, id: response.model, label: response.modelLabel },
-          switched: response.modelSwitch,
-        },
+      await readEventStream<AssistantStreamEvent>(response, (event) => {
+        if (abort.signal.aborted) return;
+        if (event.type === 'error') {
+          end('error', (turn) => interruptTurn(turn, event.message));
+        } else if (event.type === 'done') {
+          const { response: result } = event;
+          setFresh(id);
+          end('answer', (turn) => ({
+            ...turn,
+            answer: {
+              content: result.reply,
+              trace: result.toolTrace,
+              model: { provider: result.provider, id: result.model, label: result.modelLabel },
+              switched: result.modelSwitch,
+            },
+            work: turn.work && { ...turn.work, tookMs: Date.now() - startedAt },
+          }));
+        } else {
+          const now = Date.now();
+          patch((turn) => (turn.work ? { ...turn, work: { ...turn.work, steps: applyProgress(turn.work.steps, event, now) } } : turn));
+        }
       });
+      if (!ended && !abort.signal.aborted) throw new Error(CONNECTION_LOST);
     } catch (error) {
-      finish({ error: error instanceof Error ? error.message : 'Não foi possível consultar o orçamento.' });
+      if (abort.signal.aborted || ended) return; // quem mandou parar já encerrou a pergunta
+      // O navegador descreve queda de rede em inglês, com um TypeError.
+      const message = error instanceof Error && !(error instanceof TypeError) ? error.message : CONNECTION_LOST;
+      end('error', (turn) => interruptTurn(turn, message));
     }
+  }
+
+  function stop() {
+    abortRef.current?.abort();
+    setTurns((all) => all.map((turn) => (isPending(turn) ? interruptTurn(turn) : turn)));
+    inputRef.current?.focus();
+  }
+
+  /** A folha sai por cima e outra, em branco, sobe no lugar. */
+  async function turnSheet(change: () => void) {
+    const sheet = sheetRef.current;
+    if (!sheet || turning.current) return;
+    if (stillMotion()) {
+      change();
+      return;
+    }
+    turning.current = true;
+    const leaving = sheet.animate([{ transform: 'none' }, { transform: 'translateY(-104%) rotate(-1.5deg)' }], {
+      duration: 260,
+      easing: 'cubic-bezier(0.5, 0, 0.75, 0.3)',
+      fill: 'forwards',
+    });
+    await leaving.finished.catch(() => {});
+    flushSync(change);
+    leaving.cancel();
+    sheet.animate([{ transform: 'translateY(104%)' }, { transform: 'none' }], { duration: 440, easing: EASE_OUT });
+    turning.current = false;
+  }
+
+  function newConversation() {
+    setPicking(null);
+    if (sending) stop();
+    void turnSheet(() => {
+      if (turns.length > 0) setPrevious(turns.map((turn) => (isPending(turn) ? interruptTurn(turn) : turn)));
+      setTurns([]);
+      setCurrent(0);
+      go('home');
+    }).then(() => inputRef.current?.focus({ preventScroll: true }));
+  }
+
+  function backToPrevious() {
+    void turnSheet(() => {
+      setTurns(previous!);
+      setCurrent(previous!.length - 1);
+      setPrevious(null);
+      go('chat');
+    });
   }
 
   function send() {
     if (sending || !input.trim()) return;
     const text = input;
+    originRef.current = inputRef.current?.getBoundingClientRect() ?? null;
     setInput('');
     setPicking(null);
     void ask(text);
@@ -335,13 +504,22 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   if (!mounted) return null;
 
   const upcoming = !sending && upcomingModel(turns, selected) !== null;
-  const zoom = CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === config.fontSize)?.zoom ?? 1;
   const fontFamily = CHAT_FONT_FAMILY_OPTIONS.find((option) => option.id === config.fontFamily)?.css;
   const go = (next: View) => {
     setPicking(null);
+    setFresh(null);
     setView(next);
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   };
+
+  const step = running?.findLast((item) => item.state === 'running');
+  const launcherText = sending
+    ? (step?.title ?? 'Trabalhando')
+    : unseen === 'answer'
+      ? 'Resposta pronta'
+      : unseen === 'error'
+        ? 'A consulta falhou'
+        : 'Pergunte ao orçamento';
 
   return createPortal(
     <>
@@ -350,42 +528,58 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           ref={launcherRef}
           type="button"
           className={`${styles.root} ${styles.launcher}`}
-          hidden={open}
+          data-open={open}
+          inert={open}
           onClick={() => {
             setView(turns.length > 0 ? 'chat' : 'home');
             setOpen(true);
           }}
         >
-          Pergunte ao orçamento
+          {sending && <i className={styles.ring} aria-hidden />}
+          <span key={launcherText}>{launcherText}</span>
         </button>
       )}
-      <dialog
-        ref={dialogRef}
+      <div
+        ref={shellRef}
+        role="dialog"
         className={`${styles.root} ${styles.shell}`}
-        style={{ fontFamily }}
+        style={{ fontFamily, width: panel.size.width, height: panel.size.height }}
         aria-label="Consulta ao orçamento"
-        onClose={() => {
-          setOpen(false);
-          setPicking(null);
-        }}
-        onMouseDown={(event) => {
-          if (event.target === dialogRef.current) setOpen(false); // clique fora da janela
-        }}
+        data-open={open}
+        data-dragging={panel.dragging}
+        inert={!open}
         onKeyDown={(event) => {
           // As setas daqui não podem trocar a aba da página que está atrás.
           event.stopPropagation();
-          if (event.key === 'Escape' && picking) {
-            event.preventDefault();
-            closePanel();
-          }
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          if (picking) closePanel();
+          else setOpen(false);
         }}
       >
+        {(['left', 'top'] as const).map((edge) => (
+          <i
+            key={edge}
+            className={styles.handle}
+            data-edge={edge}
+            aria-hidden
+            onPointerDown={(event) => panel.startDrag(edge, event)}
+            onDoubleClick={panel.reset}
+          />
+        ))}
+        <button
+          type="button"
+          className={styles.handle}
+          data-edge="corner"
+          aria-label="Redimensionar a janela com as setas do teclado"
+          title="Arraste para redimensionar. Dois cliques voltam ao tamanho padrão."
+          onPointerDown={(event) => panel.startDrag('corner', event)}
+          onDoubleClick={panel.reset}
+          onKeyDown={panel.resizeByKey}
+        />
         <div className={styles.frame}>
           <div className={`${styles.rail} ${styles.onGreen}`}>
-            <h1 className={styles.title}>
-              Consulta ao
-              <br /> orçamento
-            </h1>
+            <h1 className={styles.title}>Consulta ao orçamento</h1>
             <nav className={styles.questions} aria-label="Perguntas desta conversa">
               {ready &&
                 turns.map((turn, i) => (
@@ -406,250 +600,294 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                 ))}
             </nav>
             <div className={styles.foot}>
-              {ready && turns.length > 0 && (
-                <button
-                  type="button"
-                  className={styles.footButton}
-                  disabled={sending}
-                  title="Apaga as perguntas desta conversa"
-                  aria-label="Limpar conversa"
-                  onClick={() => {
-                    setTurns([]);
-                    setCurrent(0);
-                    if (shown === 'chat') go('home');
-                  }}
-                >
-                  <EraserIcon />
-                  <span>Limpar conversa</span>
-                </button>
-              )}
               {ready && (
                 <button
                   type="button"
                   className={styles.footButton}
-                  aria-current={shown === 'home'}
-                  aria-label="Nova pergunta"
-                  onClick={() => {
-                    go('home');
-                    inputRef.current?.focus();
-                  }}
+                  disabled={shown === 'home' && turns.length === 0}
+                  aria-label="Nova conversa"
+                  title="Nova conversa"
+                  onClick={newConversation}
                 >
                   <PlusIcon />
-                  <span>Nova pergunta</span>
+                  <span>Nova conversa</span>
                 </button>
               )}
-              <button
-                type="button"
-                className={styles.footButton}
-                aria-current={shown === 'config'}
-                aria-label="Configurações"
-                onClick={() => {
-                  setKeyProvider(provider);
-                  go('config');
-                }}
-              >
-                <SlidersHorizontalIcon />
-                <span>Configurações</span>
-              </button>
+              {ready && shown === 'config' ? (
+                <button
+                  type="button"
+                  className={styles.footButton}
+                  aria-label="Voltar"
+                  title="Voltar"
+                  onClick={() => go(turns.length > 0 ? 'chat' : 'home')}
+                >
+                  <ArrowLeftIcon />
+                  <span>Voltar</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.footButton}
+                  aria-current={shown === 'config'}
+                  aria-label="Configurações"
+                  title="Configurações"
+                  onClick={() => {
+                    setKeyProvider(provider);
+                    go('config');
+                  }}
+                >
+                  <SlidersHorizontalIcon />
+                  <span>Configurações</span>
+                </button>
+              )}
             </div>
           </div>
 
-          <div className={`${styles.sheet} ${picking ? styles.picking : ''}`}>
+          <div className={styles.window}>
             <button
               type="button"
-              className={`${styles.round} ${styles.close}`}
+              className={`${styles.round} ${styles.expand}`}
+              onClick={panel.toggle}
+              aria-label={panel.expanded ? 'Diminuir a janela' : 'Ampliar a janela'}
+              title={panel.expanded ? 'Diminuir a janela' : 'Ampliar a janela'}
+            >
+              {panel.expanded ? <Minimize2Icon /> : <Maximize2Icon />}
+            </button>
+            <button
+              type="button"
+              className={styles.round}
               onClick={() => setOpen(false)}
               aria-label="Fechar o assistente"
+              title="Fechar"
             >
               <XIcon />
             </button>
+          </div>
 
-            <div
-              className={styles.body}
-              ref={bodyRef}
-              onScroll={followScroll}
-              onClick={picking ? () => setPicking(null) : undefined}
-            >
-              {shown === 'config' && (
-                <AssistantSettings
-                  config={config}
-                  onChange={change}
-                  provider={keyProvider}
-                  onProvider={setKeyProvider}
-                  onTest={testKey}
-                />
-              )}
-              {shown === 'home' && (
-                <>
-                  <h2 className={styles.hello}>
-                    {year ? `O que você precisa saber do orçamento de ${year}?` : 'O que você precisa saber do orçamento?'}
-                  </h2>
-                  <div className={styles.topics}>
-                    {topics(year).map(([topic, questions]) => (
-                      <section key={topic}>
-                        <h3>{topic}</h3>
-                        {questions.map((question) => (
-                          <button key={question} type="button" disabled={sending} onClick={() => void ask(question)}>
-                            {question}
-                          </button>
-                        ))}
-                      </section>
-                    ))}
-                  </div>
-                </>
-              )}
-              {shown === 'chat' && (
-                <div style={{ zoom }}>
-                  {turns.map((turn, i) => {
-                    const notice = noticeBefore(turns, i);
-                    return (
-                      <Fragment key={turn.id}>
-                        {notice && <Swap notice={notice} onPick={() => setPicking({ provider, redo: null })} />}
-                        <article className={styles.turn} data-turn={i}>
-                          <h2 className={turn.question.length > 160 ? styles.long : undefined}>{turn.question}</h2>
-                          {turn.answer ? (
-                            <>
-                              <AnswerBody content={turn.answer.content} />
-                              <div className={styles.meta}>
-                                {config.showToolTrace && turn.answer.trace.length > 0 && (
-                                  <Source trace={turn.answer.trace} />
+          <div className={styles.stage}>
+            <div ref={sheetRef} className={`${styles.sheet} ${picking ? styles.picking : ''}`}>
+              <div
+                className={styles.body}
+                ref={bodyRef}
+                onScroll={followScroll}
+                onClick={picking ? () => setPicking(null) : undefined}
+              >
+                {shown === 'config' && (
+                  <AssistantSettings
+                    config={config}
+                    onChange={change}
+                    provider={keyProvider}
+                    onProvider={setKeyProvider}
+                    onTest={testKey}
+                  />
+                )}
+                {shown === 'home' && (
+                  <>
+                    <h2 className={styles.hello}>
+                      {year ? `O que você precisa saber do orçamento de ${year}?` : 'O que você precisa saber do orçamento?'}
+                    </h2>
+                    <div className={styles.topics}>
+                      {topics(year).map(([topic, questions]) => (
+                        <section key={topic}>
+                          <h3>{topic}</h3>
+                          {questions.map((question) => (
+                            <button
+                              key={question}
+                              type="button"
+                              disabled={sending}
+                              onClick={(event) => {
+                                originRef.current = event.currentTarget.getBoundingClientRect();
+                                void ask(question);
+                              }}
+                            >
+                              {question}
+                            </button>
+                          ))}
+                        </section>
+                      ))}
+                    </div>
+                    {previous && (
+                      <button type="button" className={`${styles.link} ${styles.back}`} onClick={backToPrevious}>
+                        Voltar à conversa anterior
+                      </button>
+                    )}
+                  </>
+                )}
+                {shown === 'chat' && (
+                  <div style={{ zoom }}>
+                    {turns.map((turn, i) => {
+                      const notice = noticeBefore(turns, i);
+                      return (
+                        <Fragment key={turn.id}>
+                          {notice && <Swap notice={notice} onPick={() => setPicking({ provider, redo: null })} />}
+                          <article className={styles.turn} data-turn={i} data-fresh={turn.id === fresh}>
+                            <h2 className={turn.question.length > 160 ? styles.long : undefined}>{turn.question}</h2>
+                            {turn.answer ? (
+                              <>
+                                <AnswerBody content={turn.answer.content} />
+                                <div className={styles.meta}>
+                                  {config.showToolTrace && turn.answer.trace.length > 0 && (
+                                    <Source trace={turn.answer.trace} />
+                                  )}
+                                  <span>
+                                  Respondido por {turn.answer.model.label}
+                                  {turn.work?.tookMs !== undefined && ` em ${formatDuration(turn.work.tookMs)}`}
+                                </span>
+                                  <button
+                                    type="button"
+                                    className={styles.link}
+                                    disabled={sending}
+                                    onClick={() => setPicking({ provider: turn.answer!.model.provider, redo: turn.id })}
+                                  >
+                                    Refazer com outro modelo
+                                  </button>
+                                </div>
+                              </>
+                            ) : isPending(turn) ? (
+                              turn.work && <WorkSteps steps={turn.work.steps} startedAt={turn.work.startedAt} live />
+                            ) : (
+                              <div>
+                                {turn.work && turn.work.steps.length > 1 && (
+                                  <WorkSteps steps={turn.work.steps} startedAt={turn.work.startedAt} live={false} />
                                 )}
-                                <span>Respondido por {turn.answer.model.label}</span>
-                                <button
-                                  type="button"
-                                  className={styles.link}
-                                  disabled={sending}
-                                  onClick={() => setPicking({ provider: turn.answer!.model.provider, redo: turn.id })}
-                                >
-                                  Refazer com outro modelo
-                                </button>
+                                {turn.error ? (
+                                  <p role="alert" className={styles.error}>
+                                    {turn.error}
+                                  </p>
+                                ) : (
+                                  <p className={styles.stopped}>Você parou antes da resposta.</p>
+                                )}
+                                <div className={styles.actions}>
+                                  <button
+                                    type="button"
+                                    className={styles.link}
+                                    disabled={sending}
+                                    onClick={() => void ask(turn.question, selected, { replacing: turn.id })}
+                                  >
+                                    Tentar de novo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={styles.link}
+                                    onClick={() => setPicking({ provider, redo: null })}
+                                  >
+                                    Trocar de modelo
+                                  </button>
+                                  {turn.error && (
+                                    <button
+                                      type="button"
+                                      className={styles.link}
+                                      onClick={() => {
+                                        setKeyProvider(turn.requested.provider);
+                                        go('config');
+                                      }}
+                                    >
+                                      Conferir a chave
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </>
-                          ) : turn.error ? (
-                            <div role="alert">
-                              <p className={styles.error}>{turn.error}</p>
-                              <div className={styles.actions}>
-                                <button
-                                  type="button"
-                                  className={styles.link}
-                                  disabled={sending}
-                                  onClick={() => void ask(turn.question, selected, { replacing: turn.id })}
-                                >
-                                  Tentar de novo
-                                </button>
-                                <button
-                                  type="button"
-                                  className={styles.link}
-                                  onClick={() => setPicking({ provider, redo: null })}
-                                >
-                                  Trocar de modelo
-                                </button>
-                                <button
-                                  type="button"
-                                  className={styles.link}
-                                  onClick={() => {
-                                    setKeyProvider(turn.requested.provider);
-                                    go('config');
-                                  }}
-                                >
-                                  Conferir a chave
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <p className={styles.pending} role="status">
-                              <i /> Consultando os dados do sistema…
-                            </p>
-                          )}
-                        </article>
-                      </Fragment>
-                    );
-                  })}
-                  {upcoming && <Swap notice={{ kind: 'next', to: inUse.label }} />}
-                </div>
+                            )}
+                          </article>
+                        </Fragment>
+                      );
+                    })}
+                    {upcoming && <Swap notice={{ kind: 'next', to: inUse.label }} />}
+                  </div>
+                )}
+              </div>
+
+              {shown !== 'config' && (
+                <form
+                  className={styles.ask}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    send();
+                  }}
+                >
+                  <textarea
+                    ref={inputRef}
+                    rows={1}
+                    maxLength={MAX_QUESTION}
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      // `isComposing`: Enter que só confirma um acento não envia.
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        send();
+                      }
+                    }}
+                    aria-label="Pergunta"
+                    placeholder="Escreva sua pergunta"
+                  />
+                  <div className={styles.tools}>
+                    <button
+                      ref={modelRef}
+                      type="button"
+                      className={styles.model}
+                      aria-haspopup="dialog"
+                      aria-expanded={picking !== null}
+                      aria-label={`Modelo em uso: ${inUse.label}. Trocar`}
+                      title={inUse.id}
+                      onClick={() => setPicking({ provider, redo: null })}
+                    >
+                      {inUseLab && <LabIcon lab={inUseLab} modelId={inUse.id} />}
+                      <span key={inUse.id}>{inUse.label}</span>
+                      <ChevronUpIcon />
+                    </button>
+                    <EffortPill
+                      value={config.effort}
+                      onChange={(effort) => change((saved) => ({ ...saved, effort }))}
+                      active={open}
+                      disabled={sending}
+                    />
+                    {sending ? (
+                      <button
+                        type="button"
+                        className={`${styles.round} ${styles.send} ${styles.stop}`}
+                        onClick={stop}
+                        aria-label="Parar"
+                        title="Parar"
+                      >
+                        <SquareIcon />
+                      </button>
+                    ) : (
+                      <button className={`${styles.round} ${styles.send}`} disabled={!input.trim()} aria-label="Enviar pergunta">
+                        <ArrowUpIcon />
+                      </button>
+                    )}
+                  </div>
+                  {inUseOption?.supportsReasoning === false && config.effort !== 'auto' && (
+                    <p className={styles.note}>Este modelo não informa suporte a esforço, e o ajuste pode não ter efeito.</p>
+                  )}
+                </form>
+              )}
+
+              {pickPanel.shown && (
+                <ModelPanel
+                  leaving={pickPanel.leaving}
+                  title={pickPanel.shown.redo ? 'Refazer a resposta com' : 'Quem responde'}
+                  provider={pickPanel.shown.provider}
+                  onProvider={(next) => setPicking({ provider: next, redo: pickPanel.shown!.redo })}
+                  hasKey={(id) => config.apiKeys[id] !== ''}
+                  catalog={catalogOf(pickPanel.shown.provider)}
+                  current={pickPanel.shown.provider === provider ? inUse.id : null}
+                  retired={pickPanel.shown.provider === provider ? retired : null}
+                  onPick={pick}
+                  onNeedKey={(id) => {
+                    setKeyProvider(id);
+                    go('config');
+                  }}
+                  onRefresh={() => void loadCatalog(pickPanel.shown!.provider, config.apiKeys[pickPanel.shown!.provider], true)}
+                  refreshing={refreshing === pickPanel.shown.provider}
+                  onClose={closePanel}
+                />
               )}
             </div>
-
-            {shown !== 'config' && (
-              <form
-                className={styles.ask}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  send();
-                }}
-              >
-                <textarea
-                  ref={inputRef}
-                  rows={1}
-                  maxLength={MAX_QUESTION}
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    // `isComposing`: Enter que só confirma um acento não envia.
-                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      send();
-                    }
-                  }}
-                  aria-label="Pergunta"
-                  placeholder="Escreva sua pergunta"
-                />
-                <div className={styles.tools}>
-                  <button
-                    ref={modelRef}
-                    type="button"
-                    className={styles.model}
-                    aria-haspopup="dialog"
-                    aria-expanded={picking !== null}
-                    aria-label={`Modelo em uso: ${inUse.label}. Trocar`}
-                    title={inUse.id}
-                    onClick={() => setPicking({ provider, redo: null })}
-                  >
-                    <span key={inUse.id}>{inUse.label}</span>
-                    <ChevronUpIcon />
-                  </button>
-                  <EffortPill
-                    value={config.effort}
-                    onChange={(effort) => change((saved) => ({ ...saved, effort }))}
-                    active={open}
-                    disabled={sending}
-                  />
-                  <button
-                    className={`${styles.round} ${styles.send}`}
-                    disabled={sending || !input.trim()}
-                    aria-label="Enviar pergunta"
-                  >
-                    <ArrowUpIcon />
-                  </button>
-                </div>
-                {inUseOption?.supportsReasoning === false && config.effort !== 'auto' && (
-                  <p className={styles.note}>Este modelo não informa suporte a esforço, e o ajuste pode não ter efeito.</p>
-                )}
-              </form>
-            )}
-
-            {picking && (
-              <ModelPanel
-                title={picking.redo ? 'Refazer a resposta com' : 'Quem responde'}
-                provider={picking.provider}
-                onProvider={(next) => setPicking({ ...picking, provider: next })}
-                hasKey={(id) => config.apiKeys[id] !== ''}
-                catalog={catalogOf(picking.provider)}
-                current={picking.provider === provider ? inUse.id : null}
-                retired={picking.provider === provider ? retired : null}
-                onPick={pick}
-                onNeedKey={(id) => {
-                  setKeyProvider(id);
-                  go('config');
-                }}
-                onRefresh={() => void loadCatalog(picking.provider, config.apiKeys[picking.provider], true)}
-                refreshing={refreshing === picking.provider}
-                onClose={closePanel}
-              />
-            )}
           </div>
         </div>
-      </dialog>
+      </div>
     </>,
     document.body,
   );

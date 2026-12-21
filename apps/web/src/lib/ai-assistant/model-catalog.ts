@@ -41,6 +41,7 @@ const OPENROUTER_FAMILIES: Array<{ prefix: string; group: string }> = [
   { prefix: 'upstage/', group: 'Solar (Upstage)' },
   { prefix: 'qwen/', group: 'Qwen' },
   { prefix: 'mistralai/', group: 'Mistral' },
+  { prefix: 'nvidia/', group: 'NVIDIA' },
   { prefix: 'x-ai/', group: 'xAI (Grok)' },
 ];
 

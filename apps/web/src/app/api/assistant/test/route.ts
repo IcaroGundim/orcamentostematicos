@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       systemPrompt: 'Responda apenas "OK".',
       messages: [{ role: 'user', content: 'OK' }],
       tools: [PROBE_TOOL],
-      timeoutMs: 20_000,
+      timeoutMs: 45_000,
     });
 
     return ok({

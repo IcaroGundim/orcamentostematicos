@@ -23,7 +23,8 @@ export function clearStoredSession() {
   window.localStorage.removeItem('otac-session');
 }
 
-export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+/** Chama a API com a sessão. Só volta com resposta de sucesso; o resto vira erro com a mensagem. */
+export async function apiResponse(path: string, options: RequestInit = {}): Promise<Response> {
   const session = getStoredSession();
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) {
@@ -40,7 +41,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     if (response.status === 401 && path !== '/auth/login') {
       clearStoredSession();
       window.location.href = '/login';
-      return new Promise<T>(() => {});
+      return new Promise<Response>(() => {});
     }
     const text = await response.text();
     let message = text;
@@ -54,6 +55,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     }
     throw new Error(message || 'Erro ao acessar a API.');
   }
+  return response;
+}
+
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await apiResponse(path, options);
   return response.json() as Promise<T>;
 }
 

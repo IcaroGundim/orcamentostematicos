@@ -88,6 +88,8 @@ export interface ProviderCallInput {
   omitTemperature?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Cancela a chamada quando quem perguntou desiste. */
+  signal?: AbortSignal;
 }
 
 const DEFAULT_TIMEOUT_MS = 45_000;
@@ -152,19 +154,21 @@ function mapProviderHttpError(provider: AiProviderId, status: number, bodyText: 
   );
 }
 
-async function fetchWithTimeout(
-  fetchImpl: typeof fetch,
+/** O prazo vale até o fim da leitura: há provedor que abre a resposta logo e demora a completá-la. */
+async function requestText(
+  input: ProviderCallInput,
   url: string,
   init: RequestInit,
-  timeoutMs: number,
-  provider: AiProviderId,
-): Promise<Response> {
+): Promise<{ ok: boolean; status: number; text: string }> {
+  const { provider } = input;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const signal = input.signal ? AbortSignal.any([controller.signal, input.signal]) : controller.signal;
   try {
-    return await fetchImpl(url, { ...init, signal: controller.signal });
+    const response = await (input.fetchImpl ?? fetch)(url, { ...init, signal });
+    return { ok: response.ok, status: response.status, text: await response.text() };
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (controller.signal.aborted) {
       throw new AiProviderError(
         provider,
         504,
@@ -180,6 +184,22 @@ async function fetchWithTimeout(
     clearTimeout(timer);
   }
 }
+
+async function requestJson<T>(input: ProviderCallInput, url: string, init: RequestInit): Promise<T> {
+  const response = await requestText(input, url, init);
+  if (!response.ok) throw mapProviderHttpError(input.provider, response.status, response.text);
+  try {
+    return JSON.parse(response.text) as T;
+  } catch {
+    throw new AiProviderError(
+      input.provider,
+      502,
+      `O provedor (${input.provider}) devolveu uma resposta incompleta. Tente novamente.`,
+    );
+  }
+}
+
+const joined = (parts: string[]) => parts.map((part) => part.trim()).filter(Boolean).join('\n\n') || undefined;
 
 function safeParseJsonObject(raw: unknown): Record<string, unknown> {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -204,7 +224,6 @@ async function callOpenAiCompatible(
   input: ProviderCallInput,
   options: { url: string; extraHeaders?: Record<string, string> },
 ): Promise<ProviderTurnResult> {
-  const fetchImpl = input.fetchImpl ?? fetch;
   const messages: Array<Record<string, unknown>> = [
     { role: 'system', content: input.systemPrompt },
   ];
@@ -267,30 +286,12 @@ async function callOpenAiCompatible(
     body.tool_choice = input.toolChoice ?? 'auto';
   }
 
-  const response = await fetchWithTimeout(
-    fetchImpl,
-    options.url,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${input.apiKey}`,
-        ...(options.extraHeaders ?? {}),
-      },
-      body: JSON.stringify(body),
-    },
-    input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    input.provider,
-  );
-
-  if (!response.ok) {
-    throw mapProviderHttpError(input.provider, response.status, await response.text());
-  }
-
-  const data = (await response.json()) as {
+  const data = await requestJson<{
     choices?: Array<{
       message?: {
         content?: string | null;
+        /** Raciocínio em texto, só no OpenRouter. */
+        reasoning?: string | null;
         /** Só o OpenRouter devolve; precisa voltar igual para o modelo seguir o raciocínio. */
         reasoning_details?: unknown[];
         tool_calls?: Array<{
@@ -300,7 +301,15 @@ async function callOpenAiCompatible(
       };
     }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
+  }>(input, options.url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${input.apiKey}`,
+      ...(options.extraHeaders ?? {}),
+    },
+    body: JSON.stringify(body),
+  });
 
   const choice = data.choices?.[0]?.message;
   const toolCalls: HarnessToolCall[] = (choice?.tool_calls ?? [])
@@ -320,6 +329,7 @@ async function callOpenAiCompatible(
 
   return {
     text: choice?.content?.trim() ?? '',
+    reasoning: choice?.reasoning?.trim() || undefined,
     toolCalls,
     usage,
     providerContent:
@@ -332,7 +342,6 @@ async function callOpenAiCompatible(
 // ── Google Gemini generateContent ───────────────────────────────────────────
 
 async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult> {
-  const fetchImpl = input.fetchImpl ?? fetch;
   const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
 
   for (const msg of input.messages) {
@@ -409,26 +418,7 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
   const encodedModel = encodeURIComponent(input.model);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
 
-  const response = await fetchWithTimeout(
-    fetchImpl,
-    url,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': input.apiKey,
-      },
-      body: JSON.stringify(body),
-    },
-    input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    'gemini',
-  );
-
-  if (!response.ok) {
-    throw mapProviderHttpError('gemini', response.status, await response.text());
-  }
-
-  const data = (await response.json()) as {
+  const data = await requestJson<{
     candidates?: Array<{
       content?: {
         parts?: Array<{
@@ -443,7 +433,14 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
       promptTokenCount?: number;
       candidatesTokenCount?: number;
     };
-  };
+  }>(input, url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': input.apiKey,
+    },
+    body: JSON.stringify(body),
+  });
 
   const parts = data.candidates?.[0]?.content?.parts ?? [];
   const textParts: string[] = [];
@@ -472,6 +469,7 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
 
   return {
     text: textParts.join('\n\n'),
+    reasoning: joined(parts.map((part) => (part.thought ? (part.text ?? '') : ''))),
     toolCalls,
     usage,
     providerContent: parts.length > 0 ? parts : undefined,
@@ -481,7 +479,6 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
 // ── Anthropic Messages API ──────────────────────────────────────────────────
 
 async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResult> {
-  const fetchImpl = input.fetchImpl ?? fetch;
   const messages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [];
 
   for (const msg of input.messages) {
@@ -544,36 +541,25 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
     if (input.toolChoice === 'none') body.tool_choice = { type: 'none' };
   }
 
-  const response = await fetchWithTimeout(
-    fetchImpl,
-    'https://api.anthropic.com/v1/messages',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': input.apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify(body),
-    },
-    input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    'anthropic',
-  );
-
-  if (!response.ok) {
-    throw mapProviderHttpError('anthropic', response.status, await response.text());
-  }
-
-  const data = (await response.json()) as {
+  const data = await requestJson<{
     content?: Array<{
       type?: string;
       text?: string;
+      thinking?: string;
       id?: string;
       name?: string;
       input?: Record<string, unknown>;
     }>;
     usage?: { input_tokens?: number; output_tokens?: number };
-  };
+  }>(input, 'https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': input.apiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify(body),
+  });
 
   const textParts: string[] = [];
   const toolCalls: HarnessToolCall[] = [];
@@ -599,6 +585,7 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
 
   return {
     text: textParts.join('\n\n'),
+    reasoning: joined((data.content ?? []).map((block) => block.thinking ?? '')),
     toolCalls,
     usage,
     providerContent: data.content?.length ? data.content : undefined,

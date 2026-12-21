@@ -1,23 +1,23 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
   BUDGET_ASSISTANT_TOOLS,
   buildBudgetSystemPrompt,
   createBudgetToolExecutor,
 } from '@/lib/ai-assistant/budget-tools';
+import { eventStreamResponse } from '@/lib/ai-assistant/event-stream';
 import { runAssistantHarness } from '@/lib/ai-assistant/harness';
 import { loadModelCatalog } from '@/lib/ai-assistant/model-catalog';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
-import { providerErrorResponse } from '@/lib/ai-assistant/provider-response';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
-import { AI_PROVIDERS, type AssistantChatResponse } from '@/lib/ai-assistant/types';
-import { badRequest, getAuthUser, ok, requireRoles } from '@/lib/auth-server';
+import { AI_PROVIDERS, type AssistantChatResponse, type AssistantStreamEvent } from '@/lib/ai-assistant/types';
+import { badRequest, getAuthUser, requireRoles } from '@/lib/auth-server';
 import { todayInRioBranco } from '@/lib/procurement';
 import { getCurrentYear } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
 /** Acima do tempo total do harness (`DEFAULT_TIME_BUDGET_MS`), para ele concluir sozinho. */
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 // A resposta do assistente volta no histórico e pode ser bem maior que uma pergunta:
 // com o mesmo teto, uma tabela longa fazia a pergunta seguinte ser recusada.
@@ -42,6 +42,8 @@ const chatRequestSchema = z.object({
  * - Restrito a `SEPLAN_ADMIN`.
  * - BYOK (Bring Your Own Key): só executa quando o usuário envia sua própria
  *   chave de API no cabeçalho `x-ai-api-key`. A chave nunca é salva nem logada.
+ * - Responde em etapas, uma linha JSON por acontecimento (`AssistantStreamEvent`), para a
+ *   tela mostrar o que está sendo feito. A última linha é `done` ou `error`.
  */
 export async function POST(req: NextRequest) {
   const user = await getAuthUser(req);
@@ -69,65 +71,68 @@ export async function POST(req: NextRequest) {
 
   const { provider, messages, customInstructions, effort } = parsed.data;
   const requested = parsed.data.model || AI_PROVIDERS[provider].defaultModel;
-  const [defaultYear, catalog] = await Promise.all([
-    parsed.data.year ?? getCurrentYear(),
-    loadModelCatalog(provider, apiKey),
-  ]);
-  // Modelo que saiu do catálogo nem é tentado; os demais ficam de reserva para a falha.
-  const replacements = catalog.live ? replacementsFor(requested, catalog.models).map((option) => option.id) : [];
-  const retired = catalog.live && !isListed(requested, catalog.ids) && replacements.length > 0;
-  const [model, ...fallbackModels] = retired ? replacements : [requested, ...replacements];
-  // Quem saiu do catálogo só tem nome na lista do código.
-  const optionOf = (id: string) =>
-    [...catalog.models, ...AI_PROVIDERS[provider].models].find((option) => option.id === id);
-  const nameOf = (id: string) => optionOf(id)?.label ?? id;
 
-  try {
-    const result = await runAssistantHarness({
-      provider,
-      model: model!,
-      fallbackModels,
-      apiKey,
-      systemPrompt: buildBudgetSystemPrompt(defaultYear, customInstructions, todayInRioBranco()),
-      messages,
-      effort,
-      tools: BUDGET_ASSISTANT_TOOLS,
-      executeTool: createBudgetToolExecutor({ user: user!, defaultYear }),
-    });
+  // Daqui em diante a resposta já está aberta: todo erro sai como evento, não como status.
+  return eventStreamResponse<AssistantStreamEvent>(async (send, signal) => {
+    try {
+      const [defaultYear, catalog] = await Promise.all([
+        parsed.data.year ?? getCurrentYear(),
+        loadModelCatalog(provider, apiKey),
+      ]);
+      // Modelo que saiu do catálogo nem é tentado; os demais ficam de reserva para a falha.
+      const replacements = catalog.live ? replacementsFor(requested, catalog.models).map((option) => option.id) : [];
+      const retired = catalog.live && !isListed(requested, catalog.ids) && replacements.length > 0;
+      const [model, ...fallbackModels] = retired ? replacements : [requested, ...replacements];
+      // Quem saiu do catálogo só tem nome na lista do código.
+      const optionOf = (id: string) =>
+        [...catalog.models, ...AI_PROVIDERS[provider].models].find((option) => option.id === id);
+      const nameOf = (id: string) => optionOf(id)?.label ?? id;
+      if (retired) send({ type: 'switch', from: nameOf(requested), to: nameOf(model!), reason: 'retired' });
 
-    const payload: AssistantChatResponse = {
-      reply: result.reply,
-      toolTrace: result.toolTrace,
-      usage: result.usage,
-      provider,
-      model: result.model,
-      modelLabel: nameOf(result.model),
-      ...(result.model !== requested
-        ? {
-            modelSwitch: {
-              from: nameOf(requested),
-              to: nameOf(result.model),
-              reason: !retired && result.switchedBecause === 'busy' ? ('busy' as const) : ('retired' as const),
-              free: optionOf(result.model)?.free === true,
-            },
-          }
-        : {}),
-      year: defaultYear,
-      effort: effort ?? 'auto',
-    };
-    return ok(payload);
-  } catch (error) {
-    if (error instanceof AiProviderError) {
-      return providerErrorResponse(error);
+      const result = await runAssistantHarness({
+        provider,
+        model: model!,
+        fallbackModels,
+        apiKey,
+        systemPrompt: buildBudgetSystemPrompt(defaultYear, customInstructions, todayInRioBranco()),
+        messages,
+        effort,
+        tools: BUDGET_ASSISTANT_TOOLS,
+        executeTool: createBudgetToolExecutor({ user: user!, defaultYear }),
+        onProgress: (event) =>
+          send(event.type === 'switch' ? { ...event, from: nameOf(event.from), to: nameOf(event.to) } : event),
+        signal,
+      });
+
+      const response: AssistantChatResponse = {
+        reply: result.reply,
+        toolTrace: result.toolTrace,
+        usage: result.usage,
+        provider,
+        model: result.model,
+        modelLabel: nameOf(result.model),
+        ...(result.model !== requested
+          ? {
+              modelSwitch: {
+                from: nameOf(requested),
+                to: nameOf(result.model),
+                reason: !retired && result.switchedBecause === 'busy' ? ('busy' as const) : ('retired' as const),
+                free: optionOf(result.model)?.free === true,
+              },
+            }
+          : {}),
+        year: defaultYear,
+        effort: effort ?? 'auto',
+      };
+      send({ type: 'done', response });
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof AiProviderError) {
+        send({ type: 'error', message: error.message });
+        return;
+      }
+      console.error('[assistant/chat] Erro inesperado ao executar harness:', error instanceof Error ? error.message : 'erro');
+      send({ type: 'error', message: 'Não foi possível concluir a consulta ao assistente. Tente novamente.' });
     }
-    console.error('[assistant/chat] Erro inesperado ao executar harness:', error instanceof Error ? error.message : 'erro');
-    return NextResponse.json(
-      {
-        message: 'Não foi possível concluir a consulta ao assistente. Tente novamente.',
-        error: 'InternalServerError',
-        statusCode: 500,
-      },
-      { status: 500 },
-    );
-  }
+  });
 }

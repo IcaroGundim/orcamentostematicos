@@ -1,6 +1,7 @@
 /** A conversa do assistente: histórico enviado e avisos de troca de modelo (puro, sem I/O). */
 
 import type { AiProviderId, ChatTurnMessage, ModelSwitch, ToolTraceItem } from './types';
+import { interruptSteps, type WorkStep } from './work-log';
 
 export interface ModelRef {
   provider: AiProviderId;
@@ -21,6 +22,21 @@ export interface AssistantTurn {
     switched?: ModelSwitch;
   };
   error?: string;
+  /** Quem perguntou mandou parar antes da resposta. */
+  stopped?: boolean;
+  /** O que o assistente fez para responder; `tookMs` só quando terminou. */
+  work?: { startedAt: number; steps: WorkStep[]; tookMs?: number };
+}
+
+export const isPending = (turn: AssistantTurn) => !turn.answer && !turn.error && !turn.stopped;
+
+/** Encerra a pergunta sem resposta: por erro ou porque mandaram parar. */
+export function interruptTurn(turn: AssistantTurn, error?: string): AssistantTurn {
+  return {
+    ...turn,
+    ...(error ? { error } : { stopped: true }),
+    work: turn.work && { ...turn.work, steps: interruptSteps(turn.work.steps) },
+  };
 }
 
 export type SwitchNotice = { kind: 'auto'; change: ModelSwitch } | { kind: 'manual'; to: string };
