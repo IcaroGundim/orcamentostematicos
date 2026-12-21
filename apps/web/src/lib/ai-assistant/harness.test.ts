@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runAssistantHarness } from './harness';
-import { AiProviderError, callAiProvider } from './providers';
+import { AiProviderError, callAiProvider, type ProviderCallInput } from './providers';
 import type { AssistantToolDefinition, ProviderTurnResult } from './types';
 
 const SAMPLE_TOOLS: AssistantToolDefinition[] = [
@@ -109,11 +109,11 @@ describe('runAssistantHarness', () => {
     expect(result.reply).toContain('1999');
   });
 
-  it('disables tools on the final step to prevent infinite loops', async () => {
-    const receivedToolCounts: number[] = [];
-    const callProvider = vi.fn(async (input) => {
-      receivedToolCounts.push(input.tools.length);
-      if (input.tools.length > 0) {
+  it('forbids new tool calls on the final step, keeping the definitions', async () => {
+    const received: Array<[number, string | undefined]> = [];
+    const callProvider = vi.fn(async (input: ProviderCallInput) => {
+      received.push([input.tools.length, input.toolChoice]);
+      if (input.toolChoice !== 'none') {
         return {
           text: '',
           toolCalls: [{ id: 'tc-loop', name: 'get_budget_overview', args: {} }],
@@ -134,8 +134,82 @@ describe('runAssistantHarness', () => {
       callProvider,
     });
 
-    expect(receivedToolCounts).toEqual([2, 2, 0]);
+    expect(received).toEqual([
+      [2, 'auto'],
+      [2, 'auto'],
+      [2, 'none'],
+    ]);
     expect(result.reply).toBe('Síntese final sem novas ferramentas.');
+  });
+
+  it('answers identical queries once and does not cache failures', async () => {
+    const call = (id: string, args: Record<string, unknown>) => ({ id, name: 'get_budget_overview', args });
+    const turns: ProviderTurnResult[] = [
+      { text: '', toolCalls: [call('1', { year: 2026, theme: 'OSG' })] },
+      { text: '', toolCalls: [call('2', { theme: 'OSG', year: 2026 }), call('3', { year: 2025 })] },
+      { text: '', toolCalls: [call('4', { year: 2025 })] },
+      { text: 'ok', toolCalls: [] },
+    ];
+    let turn = 0;
+    let failures = 0;
+    const executeTool = vi.fn(async (_name: string, args: Record<string, unknown>) => {
+      if (args.year === 2025 && failures++ === 0) throw new Error('queda');
+      return { data: { ok: true } };
+    });
+    await runAssistantHarness({
+      provider: 'openai',
+      model: 'm',
+      apiKey: 'k',
+      systemPrompt: 's',
+      messages: [{ role: 'user', content: 'x' }],
+      tools: SAMPLE_TOOLS,
+      executeTool,
+      callProvider: async () => turns[turn++],
+    });
+    expect(executeTool.mock.calls.map(([, args]) => args.year)).toEqual([2026, 2025, 2025]);
+  });
+
+  const timed = (durations: number[], timeoutAt?: number) => {
+    let clock = 0;
+    const calls: Array<{ choice?: string; timeoutMs: number }> = [];
+    const run = runAssistantHarness({
+      provider: 'openai',
+      model: 'm',
+      apiKey: 'k',
+      systemPrompt: 's',
+      messages: [{ role: 'user', content: 'x' }],
+      tools: SAMPLE_TOOLS,
+      timeBudgetMs: 85_000,
+      now: () => clock,
+      executeTool: async () => ({ data: {} }),
+      callProvider: async (input) => {
+        const index = calls.length;
+        calls.push({ choice: input.toolChoice, timeoutMs: input.timeoutMs! });
+        clock += Math.min(durations[index] ?? 0, input.timeoutMs!);
+        if (index === timeoutAt) throw new AiProviderError('openai', 504, 'demorou');
+        return input.toolChoice === 'none'
+          ? { text: 'Conclusão parcial.', toolCalls: [] }
+          : { text: '', toolCalls: [{ id: `c${index}`, name: 'get_budget_overview', args: { year: index } }] };
+      },
+    });
+    return { run, calls, elapsed: () => clock };
+  };
+
+  it('always keeps the reserve for the final answer and stays inside the budget', async () => {
+    for (const durations of [[42_000, 60_000, 60_000], [20_000, 20_000, 60_000, 60_000], [45_000, 60_000]]) {
+      const { run, calls, elapsed } = timed(durations);
+      expect((await run).reply).toBe('Conclusão parcial.');
+      expect(calls.at(-1)).toMatchObject({ choice: 'none' });
+      expect(calls.at(-1)!.timeoutMs).toBeGreaterThanOrEqual(30_000);
+      expect(elapsed()).toBeLessThanOrEqual(85_000);
+    }
+  });
+
+  it('answers with the data already read when a later step times out', async () => {
+    const { run, calls } = timed([20_000, 60_000, 5_000], 1);
+    expect((await run).reply).toBe('Conclusão parcial.');
+    expect(calls.map((call) => call.choice)).toEqual(['auto', 'auto', 'none']);
+    await expect(timed([60_000], 0).run).rejects.toMatchObject({ status: 504 });
   });
 
   it('forwards effort to callProvider', async () => {
@@ -161,6 +235,61 @@ describe('runAssistantHarness', () => {
 });
 
 describe('callAiProvider adapters', () => {
+  const reply = (body: unknown) => vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status: 200 }));
+  const sentBody = (fetchImpl: ReturnType<typeof reply>) => JSON.parse(String(fetchImpl.mock.calls[0][1]?.body));
+  const base = { model: 'm', apiKey: 'k', systemPrompt: 's', tools: SAMPLE_TOOLS };
+
+  it('forbids tools natively in each provider while still sending the definitions', async () => {
+    const messages = [{ role: 'user' as const, content: 'x' }];
+    const anthropic = reply({ content: [{ type: 'text', text: 'ok' }] });
+    await callAiProvider({ ...base, provider: 'anthropic', messages, toolChoice: 'none', fetchImpl: anthropic });
+    expect(sentBody(anthropic)).toMatchObject({ tool_choice: { type: 'none' }, tools: [{}, {}] });
+    const openai = reply({ choices: [{ message: { content: 'ok' } }] });
+    await callAiProvider({ ...base, provider: 'openai', messages, toolChoice: 'none', fetchImpl: openai });
+    expect(sentBody(openai)).toMatchObject({ tool_choice: 'none', tools: [{}, {}] });
+    const gemini = reply({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] });
+    await callAiProvider({ ...base, provider: 'gemini', messages, toolChoice: 'none', fetchImpl: gemini });
+    expect(sentBody(gemini).toolConfig).toEqual({ functionCallingConfig: { mode: 'NONE' } });
+  });
+
+  it('returns the reasoning of the previous turn untouched', async () => {
+    const thinking = [
+      { type: 'thinking', thinking: '', signature: 'sig' },
+      { type: 'tool_use', id: 't1', name: 'get_budget_overview', input: {} },
+    ];
+    const first = await callAiProvider({
+      ...base, provider: 'anthropic', messages: [{ role: 'user', content: 'x' }], fetchImpl: reply({ content: thinking }),
+    });
+    const anthropic = reply({ content: [{ type: 'text', text: 'ok' }] });
+    await callAiProvider({
+      ...base,
+      provider: 'anthropic',
+      fetchImpl: anthropic,
+      messages: [
+        { role: 'user', content: 'x' },
+        { role: 'assistant', content: '', toolCalls: first.toolCalls, providerContent: first.providerContent },
+        { role: 'tool', toolCallId: 't1', name: 'get_budget_overview', content: '{}' },
+      ],
+    });
+    expect(sentBody(anthropic).messages[1].content).toEqual(thinking);
+
+    const parts = [{ functionCall: { name: 'get_budget_overview', args: {} }, thoughtSignature: 'sig' }];
+    const turn = await callAiProvider({
+      ...base, provider: 'gemini', messages: [{ role: 'user', content: 'x' }], fetchImpl: reply({ candidates: [{ content: { parts } }] }),
+    });
+    const gemini = reply({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] });
+    await callAiProvider({
+      ...base,
+      provider: 'gemini',
+      fetchImpl: gemini,
+      messages: [
+        { role: 'user', content: 'x' },
+        { role: 'assistant', content: '', toolCalls: turn.toolCalls, providerContent: turn.providerContent },
+      ],
+    });
+    expect(sentBody(gemini).contents[1]).toEqual({ role: 'model', parts });
+  });
+
   it('sends OpenAI Authorization header and parses tool_calls', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { AiProviderError, callAiProvider } from '@/lib/ai-assistant/providers';
-import { AI_PROVIDERS } from '@/lib/ai-assistant/types';
+import { AI_PROVIDERS, type AssistantToolDefinition } from '@/lib/ai-assistant/types';
 import { badRequest, getAuthUser, ok, requireRoles } from '@/lib/auth-server';
 
 export const dynamic = 'force-dynamic';
@@ -12,11 +12,19 @@ const testSchema = z.object({
   model: z.string().trim().min(1).max(120).optional(),
 });
 
+/** Consulta de mentira: há modelo que responde texto e recusa ferramentas, e o chat depende delas. */
+const PROBE_TOOL: AssistantToolDefinition = {
+  name: 'probe',
+  label: 'Teste',
+  description: 'Teste de compatibilidade. Não use.',
+  parameters: { type: 'object', properties: { value: { type: 'string', description: 'Não usado.' } } },
+};
+
 /**
  * POST /api/assistant/test
  *
  * Valida a chave de API e o modelo selecionados junto ao provedor com uma
- * requisição mínima. A chave nunca é salva nem logada.
+ * requisição mínima, que inclui uma ferramenta. A chave nunca é salva nem logada.
  */
 export async function POST(req: NextRequest) {
   const user = await getAuthUser(req);
@@ -51,7 +59,7 @@ export async function POST(req: NextRequest) {
       apiKey,
       systemPrompt: 'Responda apenas "OK".',
       messages: [{ role: 'user', content: 'OK' }],
-      tools: [],
+      tools: [PROBE_TOOL],
       timeoutMs: 20_000,
     });
 

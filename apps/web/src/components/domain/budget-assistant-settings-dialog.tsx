@@ -1,23 +1,12 @@
 'use client';
 
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  EyeIcon,
-  EyeOffIcon,
-  Loader2Icon,
-  SearchIcon,
-  XIcon,
-} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { EyeIcon, EyeOffIcon, Loader2Icon, XIcon } from 'lucide-react';
+import { Tabs } from 'radix-ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { AssistantEffortTrack } from '@/components/domain/assistant-effort-track';
+import { AssistantModelPicker } from '@/components/domain/assistant-model-picker';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
   CHAT_FONT_FAMILY_OPTIONS,
   CHAT_FONT_SIZE_OPTIONS,
@@ -26,223 +15,104 @@ import {
   saveAssistantConfig,
   subscribeOpenAssistantSettings,
   type AssistantClientConfig,
-  type ChatFontFamily,
-  type ChatFontSize,
 } from '@/lib/ai-assistant/client-config';
 import {
-  AI_EFFORT_OPTIONS,
   AI_PROVIDERS,
   AI_PROVIDER_LIST,
-  type AiModelOption,
   type AiProviderId,
-  type AiReasoningEffort,
+  type ModelCatalogDto,
 } from '@/lib/ai-assistant/types';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-function ModelCombobox({
-  models,
+type TestState = { status: 'running' } | { status: 'ok'; latencyMs: number } | { status: 'error'; message: string };
+type SettingsTab = 'provider' | 'chat';
+
+/** O que mostrar até o provedor responder, ou quando ainda não há chave. */
+const builtInCatalog = (provider: AiProviderId): ModelCatalogDto => ({
+  models: AI_PROVIDERS[provider].models,
+  ids: AI_PROVIDERS[provider].models.map((model) => model.id),
+  live: false,
+  checkedAt: null,
+});
+
+const FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-(--as-acento) focus-visible:ring-offset-1';
+const FIELD_LABEL = 'text-[12.5px] font-semibold text-(--as-texto)';
+const TAB =
+  'border-b-2 border-transparent px-1 pt-3 pb-2.5 text-[13px] font-medium text-(--as-suave) outline-none hover:text-(--as-texto) focus-visible:text-(--as-acento) data-[state=active]:border-(--as-tinta) data-[state=active]:text-(--as-texto)';
+
+function Switch({
+  checked,
+  onChange,
+  label,
+  onDark = false,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  onDark?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
+        FOCUS,
+        onDark
+          ? cn('focus-visible:ring-(--as-realce)', checked ? 'bg-(--as-realce)' : 'bg-white/30')
+          : checked
+            ? 'bg-(--as-tinta)'
+            : 'bg-(--as-suave)/50',
+      )}
+    >
+      <span
+        className={cn(
+          'size-4.5 rounded-full bg-white transition-transform motion-reduce:transition-none',
+          checked ? 'translate-x-[22px]' : 'translate-x-[3px]',
+        )}
+      />
+    </button>
+  );
+}
+
+/** Escolha entre poucas opções: quadro único dividido por filetes. */
+function OptionRow<T extends string>({
+  label,
+  options,
   value,
   onChange,
 }: {
-  models: AiModelOption[];
-  value: string;
-  onChange: (modelId: string) => void;
+  label: string;
+  options: ReadonlyArray<{ id: T; label: string; css?: string }>;
+  value: T;
+  onChange: (next: T) => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    searchInputRef.current?.focus();
-
-    function onPointerDown(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [menuOpen]);
-
-  const selectedOption = models.find((m) => m.id === value);
-  const trimmedQuery = query.trim();
-  const tokens = trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean);
-
-  const filtered =
-    tokens.length === 0
-      ? models
-      : models.filter((m) => {
-          const hay = `${m.label} ${m.id} ${m.group ?? ''}`.toLowerCase();
-          return tokens.every((t) => hay.includes(t));
-        });
-
-  const grouped = (() => {
-    const map = new Map<string, AiModelOption[]>();
-    for (const m of filtered) {
-      const g = m.group ?? '';
-      const list = map.get(g) ?? [];
-      list.push(m);
-      map.set(g, list);
-    }
-    return [...map.entries()];
-  })();
-
-  const exactMatch = trimmedQuery
-    ? models.some((m) => m.id.toLowerCase() === trimmedQuery.toLowerCase())
-    : true;
-
-  function pick(id: string) {
-    onChange(id);
-    setMenuOpen(false);
-    setQuery('');
-  }
-
   return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        id="budget-settings-model"
-        aria-haspopup="listbox"
-        aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((v) => !v)}
-        className={cn(
-          'flex h-10 w-full items-center justify-between gap-2 rounded-xl border bg-white px-3.5 text-left text-[12.5px] text-[#141714] outline-none transition-colors',
-          menuOpen ? 'border-marca' : 'border-[#d7dbd3] hover:border-[#b9bfb5]',
-        )}
-      >
-        <span className="min-w-0 truncate">
-          {selectedOption ? (
-            <>
-              <span>{selectedOption.label}</span>
-              {selectedOption.group && (
-                <span className="ml-1.5 text-[11px] text-[#7a8079]">{selectedOption.group}</span>
-              )}
-            </>
-          ) : (
-            <span className="font-mono text-[12px]">{value || 'Selecionar modelo'}</span>
-          )}
-        </span>
-        <ChevronDownIcon
-          className={cn(
-            'size-4 shrink-0 text-[#6a7069] transition-transform duration-150',
-            menuOpen && 'rotate-180',
-          )}
-        />
-      </button>
-
-      {menuOpen && (
-        <div className="absolute right-0 bottom-[calc(100%+6px)] left-0 z-30 overflow-hidden rounded-2xl border border-[#d7dbd3] bg-white shadow-[0_14px_34px_-10px_rgba(20,23,20,0.22)]">
-          <div className="flex items-center gap-2 border-b border-[#eceee9] px-3 py-2">
-            <SearchIcon className="size-3.5 shrink-0 text-[#7a8079]" />
+    <fieldset>
+      <legend className={FIELD_LABEL}>{label}</legend>
+      <div className="mt-1.5 flex divide-x divide-(--as-linha) overflow-hidden rounded-lg border border-(--as-linha)">
+        {options.map((option) => (
+          <label
+            key={option.id}
+            style={option.css ? { fontFamily: option.css } : undefined}
+            className="flex-1 cursor-pointer px-2 py-2 text-center text-[12.5px] text-(--as-texto) hover:bg-(--as-fundo) has-checked:bg-(--as-tinta) has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-(--as-acento) has-focus-visible:ring-inset"
+          >
             <input
-              ref={searchInputRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (filtered.length > 0) {
-                    pick(filtered[0].id);
-                  } else if (trimmedQuery) {
-                    pick(trimmedQuery);
-                  }
-                }
-              }}
-              placeholder="Buscar modelo ou provedor..."
-              className="w-full bg-transparent text-[12.5px] text-[#141714] outline-none placeholder:text-[#989e97]"
+              type="radio"
+              name={label}
+              checked={value === option.id}
+              onChange={() => onChange(option.id)}
+              className="sr-only"
             />
-            {query && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  searchInputRef.current?.focus();
-                }}
-                aria-label="Limpar busca"
-                className="flex size-5 shrink-0 items-center justify-center rounded-full text-[#7a8079] hover:bg-[#f2f4f0] hover:text-[#141714]"
-              >
-                <XIcon className="size-3" />
-              </button>
-            )}
-          </div>
-
-          <div role="listbox" className="max-h-56 overflow-y-auto p-1.5">
-            {grouped.length === 0 ? (
-              <p className="px-2.5 py-3 text-center text-[12px] text-[#7a8079]">
-                Nenhum modelo encontrado.
-              </p>
-            ) : (
-              grouped.map(([group, items]) => (
-                <div key={group || '__default'} className="mb-1 last:mb-0">
-                  {group && (
-                    <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold tracking-wide text-[#7a8079] uppercase">
-                      {group}
-                    </div>
-                  )}
-                  {items.map((m) => {
-                    const isSelected = m.id === value;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => pick(m.id)}
-                        className={cn(
-                          'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors',
-                          isSelected
-                            ? 'bg-[#eef4f0] text-[#141714]'
-                            : 'text-[#222622] hover:bg-[#f5f6f3]',
-                        )}
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-[12.5px] font-medium">
-                            {m.label}
-                          </span>
-                          {m.id !== m.label && (
-                            <span className="block truncate font-mono text-[10.5px] text-[#7a8079]">
-                              {m.id}
-                            </span>
-                          )}
-                        </span>
-                        {isSelected && <CheckIcon className="size-3.5 shrink-0 text-marca" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))
-            )}
-
-            {trimmedQuery && !exactMatch && (
-              <button
-                type="button"
-                onClick={() => pick(trimmedQuery)}
-                className="mt-1 flex w-full items-center justify-between gap-2 rounded-lg border-t border-[#eceee9] px-2.5 py-2 text-left text-[12px] text-marca hover:bg-[#f5f6f3]"
-              >
-                <span className="truncate">
-                  Usar ID personalizado:{' '}
-                  <code className="font-mono font-medium">{trimmedQuery}</code>
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -251,524 +121,427 @@ export interface BudgetAssistantSettingsDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function BudgetAssistantSettingsDialog({
-  open,
-  onOpenChange,
-}: BudgetAssistantSettingsDialogProps) {
-  const [config, setConfig] = useState<AssistantClientConfig>(defaultAssistantConfig);
-  const [draftEnabled, setDraftEnabled] = useState(false);
-  const [draftProvider, setDraftProvider] = useState<AiProviderId>('openai');
-  const [draftKey, setDraftKey] = useState('');
-  const [draftModel, setDraftModel] = useState(AI_PROVIDERS.openai.defaultModel);
-  const [draftEffort, setDraftEffort] = useState<AiReasoningEffort>('auto');
-  const [draftInstructions, setDraftInstructions] = useState('');
-  const [draftShowToolTrace, setDraftShowToolTrace] = useState(true);
-  const [draftFontSize, setDraftFontSize] = useState<ChatFontSize>('md');
-  const [draftFontFamily, setDraftFontFamily] = useState<ChatFontFamily>('default');
+export function BudgetAssistantSettingsDialog({ open, onOpenChange }: BudgetAssistantSettingsDialogProps) {
+  /** O que está gravado no navegador. */
+  const [saved, setSaved] = useState<AssistantClientConfig>(defaultAssistantConfig);
+  /** O que está na tela: guarda a chave e o modelo de cada provedor, mesmo ao trocar de um para outro. */
+  const [draft, setDraft] = useState<AssistantClientConfig>(defaultAssistantConfig);
+  const [tab, setTab] = useState<SettingsTab>('provider');
   const [showKey, setShowKey] = useState(false);
-  const [isTesting, setIsTesting] = useState(false);
-  const [testResult, setTestResult] = useState<
-    { ok: true; latencyMs: number } | { ok: false; message: string } | null
-  >(null);
-  const [openRouterModels, setOpenRouterModels] = useState<AiModelOption[]>(
-    AI_PROVIDERS.openrouter.models,
-  );
-  const openRouterFetchedRef = useRef(false);
+  const [keyMissing, setKeyMissing] = useState(false);
+  const [tests, setTests] = useState<Partial<Record<AiProviderId, TestState>>>({});
+  const [catalogs, setCatalogs] = useState<Partial<Record<AiProviderId, ModelCatalogDto>>>({});
+  const [refreshing, setRefreshing] = useState<AiProviderId | null>(null);
+  const keyInputRef = useRef<HTMLInputElement | null>(null);
+  /** Muda a cada edição ou teste: resposta de um teste antigo não pode valer para a chave nova. */
+  const testRun = useRef(0);
 
-  // Permite abrir esta mesma modal a partir do ícone de configurações dentro do chat
-  useEffect(() => {
-    return subscribeOpenAssistantSettings(() => onOpenChange(true));
-  }, [onOpenChange]);
+  const provider = draft.activeProvider;
+  const meta = AI_PROVIDERS[provider];
+  const apiKey = draft.apiKeys[provider];
+  const model = draft.models[provider];
+  const catalog = catalogs[provider] ?? builtInCatalog(provider);
+  const modelMeta = catalog.models.find((option) => option.id === model);
+  const test = tests[provider];
+  const hasChanges = JSON.stringify(draft) !== JSON.stringify(saved);
+
+  // Permite abrir este diálogo pelo ícone de configurações dentro do chat.
+  useEffect(() => subscribeOpenAssistantSettings(() => onOpenChange(true)), [onOpenChange]);
 
   useEffect(() => {
     if (!open) return;
     const stored = loadAssistantConfig();
-    setConfig(stored);
-    setDraftEnabled(stored.enabled);
-    setDraftProvider(stored.activeProvider);
-    setDraftKey(stored.apiKeys[stored.activeProvider] ?? '');
-    setDraftModel(
-      stored.models[stored.activeProvider] ?? AI_PROVIDERS[stored.activeProvider].defaultModel,
-    );
-    setDraftEffort(stored.effort ?? 'auto');
-    setDraftInstructions(stored.customInstructions ?? '');
-    setDraftShowToolTrace(stored.showToolTrace !== false);
-    setDraftFontSize(stored.fontSize ?? 'md');
-    setDraftFontFamily(stored.fontFamily ?? 'default');
+    setSaved(stored);
+    setDraft(stored);
+    setTab('provider');
     setShowKey(false);
-    setTestResult(null);
+    setKeyMissing(false);
+    setTests({});
+    testRun.current += 1;
   }, [open]);
 
-  useEffect(() => {
-    if (!open || !draftEnabled || draftProvider !== 'openrouter' || openRouterFetchedRef.current) {
-      return;
-    }
-    openRouterFetchedRef.current = true;
-    void api<{ models: AiModelOption[] }>('/assistant/models')
-      .then((res) => {
-        if (Array.isArray(res.models) && res.models.length > 0) {
-          setOpenRouterModels(res.models);
-        }
-      })
-      .catch(() => {
-        /* mantém catálogo embutido */
-      });
-  }, [open, draftEnabled, draftProvider]);
-
-  const draftMeta = AI_PROVIDERS[draftProvider];
-  const availableModels =
-    draftProvider === 'openrouter' ? openRouterModels : draftMeta.models;
-  const selectedModelMeta = availableModels.find((m) => m.id === draftModel.trim());
-  const selectedEffortMeta =
-    AI_EFFORT_OPTIONS.find((opt) => opt.id === draftEffort) ?? AI_EFFORT_OPTIONS[0];
-
-  function selectProvider(provider: AiProviderId) {
-    setDraftProvider(provider);
-    setDraftKey(config.apiKeys[provider] ?? '');
-    setDraftModel(config.models[provider] ?? AI_PROVIDERS[provider].defaultModel);
-    setShowKey(false);
-    setTestResult(null);
-  }
-
-  async function handleTestKey() {
-    const trimmedKey = draftKey.trim();
-    if (!trimmedKey) {
-      setTestResult({ ok: false, message: 'Informe a chave de API antes de testar.' });
-      return;
-    }
-    setIsTesting(true);
-    setTestResult(null);
+  const loadCatalog = useCallback(async (id: AiProviderId, key: string, fresh = false) => {
+    setRefreshing(id);
     try {
-      const res = await api<{ ok: boolean; latencyMs: number }>('/assistant/test', {
-        method: 'POST',
-        headers: { 'x-ai-api-key': trimmedKey },
-        body: JSON.stringify({
-          provider: draftProvider,
-          model: draftModel.trim() || AI_PROVIDERS[draftProvider].defaultModel,
-        }),
+      const response = await api<ModelCatalogDto>(`/assistant/models?provider=${id}${fresh ? '&fresh=1' : ''}`, {
+        headers: key ? { 'x-ai-api-key': key } : {},
       });
-      setTestResult({ ok: true, latencyMs: res.latencyMs });
-    } catch (err) {
-      setTestResult({
-        ok: false,
-        message: err instanceof Error ? err.message : 'Falha ao validar a chave.',
-      });
+      setCatalogs((current) => ({ ...current, [id]: response }));
+    } catch {
+      /* mantém a lista que já está na tela */
     } finally {
-      setIsTesting(false);
+      setRefreshing((current) => (current === id ? null : current));
+    }
+  }, []);
+
+  // Busca a lista ao abrir e ao trocar de provedor, com a chave já salva. A chave que
+  // está sendo digitada só é usada no teste, para não mandar um pedaço dela a cada tecla.
+  const savedKey = saved.apiKeys[provider].trim();
+  useEffect(() => {
+    if (open && (provider === 'openrouter' || savedKey)) void loadCatalog(provider, savedKey);
+  }, [open, provider, savedKey, loadCatalog]);
+
+  function update(patch: Partial<AssistantClientConfig>) {
+    setDraft((current) => ({ ...current, ...patch }));
+  }
+
+  /** Altera a chave ou o modelo do provedor aberto; o teste anterior deixa de valer. */
+  function updateConnection(field: 'apiKeys' | 'models', value: string) {
+    setDraft((current) => ({ ...current, [field]: { ...current[field], [provider]: value } }));
+    setTests((current) => ({ ...current, [provider]: undefined }));
+    setKeyMissing(false);
+    testRun.current += 1;
+  }
+
+  function selectProvider(next: AiProviderId) {
+    update({ activeProvider: next });
+    setShowKey(false);
+    setKeyMissing(false);
+  }
+
+  async function handleTest() {
+    const run = ++testRun.current;
+    const finish = (result: TestState) => {
+      if (run === testRun.current) setTests((current) => ({ ...current, [provider]: result }));
+    };
+    setTests((current) => ({ ...current, [provider]: { status: 'running' } }));
+    try {
+      const response = await api<{ latencyMs: number }>('/assistant/test', {
+        method: 'POST',
+        headers: { 'x-ai-api-key': apiKey.trim() },
+        body: JSON.stringify({ provider, model: model.trim() || meta.defaultModel }),
+      });
+      finish({ status: 'ok', latencyMs: response.latencyMs });
+      void loadCatalog(provider, apiKey.trim());
+    } catch (error) {
+      finish({ status: 'error', message: error instanceof Error ? error.message : 'Não foi possível testar.' });
+      // A falha pode ser do modelo: com a lista nova, a tela mostra se ele saiu e o que usar.
+      void loadCatalog(provider, apiKey.trim(), true);
     }
   }
 
-  function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmedKey = draftKey.trim();
-
-    if (draftEnabled && !trimmedKey) {
-      toast.error('Informe sua chave de API para ativar o chat.');
+  function handleSave(event: React.FormEvent) {
+    event.preventDefault();
+    if (draft.enabled && !apiKey.trim()) {
+      setTab('provider');
+      setKeyMissing(true);
+      // Espera a aba montar o campo antes de levar o foco até ele.
+      requestAnimationFrame(() => keyInputRef.current?.focus());
       return;
     }
-
-    const nextModel = draftModel.trim() || AI_PROVIDERS[draftProvider].defaultModel;
-    const nextConfig: AssistantClientConfig = {
-      enabled: draftEnabled,
-      activeProvider: draftProvider,
-      apiKeys: {
-        ...config.apiKeys,
-        [draftProvider]: trimmedKey,
-      },
-      models: {
-        ...config.models,
-        [draftProvider]: nextModel,
-      },
-      effort: draftEffort,
-      customInstructions: draftInstructions.trim().slice(0, 600),
-      showToolTrace: draftShowToolTrace,
-      fontSize: draftFontSize,
-      fontFamily: draftFontFamily,
-    };
-    saveAssistantConfig(nextConfig);
-    setConfig(nextConfig);
+    const clean = (values: Record<AiProviderId, string>, fallback: (id: AiProviderId) => string) =>
+      Object.fromEntries(
+        AI_PROVIDER_LIST.map(({ id }) => [id, values[id].trim() || fallback(id)]),
+      ) as Record<AiProviderId, string>;
+    saveAssistantConfig({
+      ...draft,
+      apiKeys: clean(draft.apiKeys, () => ''),
+      models: clean(draft.models, (id) => AI_PROVIDERS[id].defaultModel),
+      customInstructions: draft.customInstructions.trim(),
+    });
     onOpenChange(false);
-    toast.success(
-      draftEnabled ? 'Chat de consulta ao orçamento ativado.' : 'Chat desativado neste navegador.',
-    );
+    toast.success(draft.enabled ? 'Configurações salvas.' : 'Configurações salvas. O chat está desligado.');
   }
 
+  /** Vale na hora, sem esperar o Salvar: quem remove uma chave quer que ela suma. */
   function handleRemoveKey() {
-    const nextConfig: AssistantClientConfig = {
+    const without = (config: AssistantClientConfig): AssistantClientConfig => ({
       ...config,
-      enabled: false,
-      apiKeys: {
-        ...config.apiKeys,
-        [draftProvider]: '',
-      },
-    };
-    saveAssistantConfig(nextConfig);
-    setConfig(nextConfig);
-    setDraftKey('');
-    setDraftEnabled(false);
-    toast.success(`Chave ${draftMeta.shortLabel} removida.`);
+      enabled: config.activeProvider === provider ? false : config.enabled,
+      apiKeys: { ...config.apiKeys, [provider]: '' },
+    });
+    const next = without(saved);
+    saveAssistantConfig(next);
+    setSaved(next);
+    setDraft(without);
+    setTests((current) => ({ ...current, [provider]: undefined }));
+    testRun.current += 1;
+    toast.success(`Chave ${meta.shortLabel} removida deste navegador.`);
+  }
+
+  function providerStatus(id: AiProviderId): string {
+    const typed = draft.apiKeys[id].trim();
+    if (!typed) return 'Sem chave';
+    if (typed !== saved.apiKeys[id].trim()) return 'Chave não salva';
+    return saved.enabled && saved.activeProvider === id ? 'Em uso' : 'Chave salva';
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88svh] flex-col gap-0 rounded-2xl border-[#d7dbd3] p-0 sm:max-w-[460px]">
-        <DialogHeader className="shrink-0 border-b border-[#e8eae5] px-5 py-4">
-          <DialogTitle className="text-[15px] font-semibold text-[#141714]">
-            Configurações
-          </DialogTitle>
-          <DialogDescription className="text-[12.5px] text-[#6a7069]">
-            Preferências salvas apenas neste navegador.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        data-assistant-settings
+        className="assistente flex h-[min(90svh,700px)] flex-col gap-0 overflow-hidden rounded-xl border-(--as-tinta) bg-white p-0 text-(--as-texto) sm:max-w-[760px]"
+      >
+        <header className="flex shrink-0 items-center gap-4 bg-(--as-tinta) py-3.5 pr-3 pl-5 text-white">
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="text-[15px] font-semibold text-white">Configurações do assistente</DialogTitle>
+            <DialogDescription className="text-[12px] text-white/75">
+              Ficam só neste navegador.
+            </DialogDescription>
+          </div>
+          <div className="flex items-center gap-2.5 text-[12.5px]">
+            <span aria-hidden>{draft.enabled ? 'Chat ligado' : 'Chat desligado'}</span>
+            <Switch
+              onDark
+              checked={draft.enabled}
+              onChange={(enabled) => update({ enabled })}
+              label="Mostrar o chat de consulta ao orçamento"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            aria-label="Fechar"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md text-white/80 outline-none hover:bg-(--as-tinta-hover) hover:text-white focus-visible:ring-2 focus-visible:ring-(--as-realce)"
+          >
+            <XIcon className="size-4" />
+          </button>
+        </header>
 
         <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
-          <div className="space-y-4 overflow-y-auto px-5 py-4">
-          {/* Toggle principal do chatbot */}
-          <div className="flex items-start justify-between gap-4 rounded-xl border border-[#e5e7e2] bg-[#fafbf9] px-3.5 py-3">
-            <div className="min-w-0">
-              <p className="text-[13px] font-medium text-[#141714]">
-                Consulta ao orçamento (chat)
-              </p>
-              <p className="mt-0.5 text-[12px] leading-snug text-[#6a7069]">
-                Exibe o botão de chat no canto inferior direito usando sua própria chave de API.
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draftEnabled}
-              aria-label="Ativar consulta ao orçamento"
-              onClick={() => setDraftEnabled((v) => !v)}
-              className={cn(
-                'relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
-                draftEnabled ? 'bg-marca' : 'bg-[#d0d5cd]',
-              )}
-            >
-              <span
-                className={cn(
-                  'inline-block size-4.5 rounded-full bg-white shadow-xs transition-transform',
-                  draftEnabled ? 'translate-x-[22px]' : 'translate-x-[3px]',
-                )}
-              />
-            </button>
-          </div>
+          <Tabs.Root
+            value={tab}
+            onValueChange={(next) => setTab(next as SettingsTab)}
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            <Tabs.List className="flex shrink-0 gap-5 border-b border-(--as-linha) px-5">
+              <Tabs.Trigger value="provider" className={TAB}>
+                Provedor e modelo
+              </Tabs.Trigger>
+              <Tabs.Trigger value="chat" className={TAB}>
+                Respostas e texto
+              </Tabs.Trigger>
+            </Tabs.List>
 
-          {draftEnabled && (
-            <div className="space-y-4 pt-1">
-              {/* Controle segmentado dos provedores */}
-              <div className="space-y-1.5">
-                <span className="block text-[12px] font-medium text-[#3c413b]">Provedor</span>
-                <div className="grid grid-cols-4 rounded-full bg-[#f2f4f0] p-1">
-                  {AI_PROVIDER_LIST.map((p) => {
-                    const active = draftProvider === p.id;
-                    const configured = (config.apiKeys[p.id] ?? '').trim().length > 0;
-                    return (
+            <Tabs.Content value="provider" className="min-h-0 flex-1 overflow-y-auto outline-none">
+              <div className="grid min-h-full sm:grid-cols-[180px_minmax(0,1fr)]">
+                <fieldset className="border-(--as-linha) bg-(--as-fundo) p-2.5 max-sm:border-b sm:border-r">
+                  <legend className="sr-only">Provedor que responde no chat</legend>
+                  <div className="grid gap-1 max-sm:grid-cols-2">
+                    {AI_PROVIDER_LIST.map((item) => (
+                      <label
+                        key={item.id}
+                        className="group cursor-pointer rounded-md px-3 py-2 hover:bg-(--as-selecao) has-checked:bg-(--as-tinta) has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-(--as-acento)"
+                      >
+                        <input
+                          type="radio"
+                          name="assistant-provider"
+                          checked={provider === item.id}
+                          onChange={() => selectProvider(item.id)}
+                          className="sr-only"
+                        />
+                        <span className="block text-[13px] font-medium">{item.shortLabel}</span>
+                        <span className="block text-[11.5px] text-(--as-suave) group-has-checked:text-white/75">
+                          {providerStatus(item.id)}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <div className="min-w-0 space-y-5 px-5 py-4">
+                  <div>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <label htmlFor="assistant-api-key" className={FIELD_LABEL}>
+                        Chave de API do {meta.shortLabel}
+                      </label>
+                      <a
+                        href={meta.keyDocsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn('shrink-0 rounded-sm text-[12px] text-(--as-acento) hover:underline', FOCUS)}
+                      >
+                        Criar uma chave
+                      </a>
+                    </div>
+                    <div className="mt-1.5 flex gap-2">
+                      <div className="relative min-w-0 flex-1">
+                        <input
+                          ref={keyInputRef}
+                          id="assistant-api-key"
+                          type={showKey ? 'text' : 'password'}
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={apiKey}
+                          onChange={(event) => updateConnection('apiKeys', event.target.value)}
+                          placeholder={meta.keyPlaceholder}
+                          aria-invalid={keyMissing || undefined}
+                          aria-describedby="assistant-key-status"
+                          className={cn(
+                            'h-9 w-full rounded-lg border bg-white pr-10 pl-3 font-mono text-[12.5px] text-(--as-texto) outline-none placeholder:text-(--as-suave) focus:border-(--as-acento)',
+                            keyMissing ? 'border-(--as-erro)' : 'border-(--as-linha)',
+                          )}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowKey((shown) => !shown)}
+                          aria-label={showKey ? 'Ocultar chave' : 'Mostrar chave'}
+                          className={cn(
+                            'absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-(--as-suave) hover:text-(--as-texto)',
+                            FOCUS,
+                          )}
+                        >
+                          {showKey ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
+                        </button>
+                      </div>
                       <button
-                        key={p.id}
                         type="button"
-                        onClick={() => selectProvider(p.id)}
+                        onClick={() => void handleTest()}
+                        disabled={!apiKey.trim() || test?.status === 'running'}
                         className={cn(
-                          'flex items-center justify-center gap-1 rounded-full px-1 py-1.5 text-[11.5px] font-medium transition-all',
-                          active
-                            ? 'bg-white text-[#141714] shadow-xs'
-                            : 'text-[#5c625b] hover:text-[#141714]',
+                          'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-(--as-tinta) px-3 text-[12.5px] font-medium text-(--as-tinta) hover:bg-(--as-selecao) disabled:border-(--as-linha) disabled:text-(--as-suave) disabled:hover:bg-transparent',
+                          FOCUS,
                         )}
                       >
-                        <span>{p.shortLabel}</span>
-                        {configured && (
-                          <span
-                            className="size-1.5 rounded-full bg-marca"
-                            aria-label="Chave configurada"
-                          />
-                        )}
+                        {test?.status === 'running' && <Loader2Icon className="size-3.5 animate-spin" />}
+                        Testar
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Chave de API */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="budget-settings-key"
-                    className="text-[12px] font-medium text-[#3c413b]"
-                  >
-                    Chave de API
-                  </label>
-                  <a
-                    href={draftMeta.keyDocsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[11.5px] text-marca hover:underline"
-                  >
-                    Gerar chave
-                  </a>
-                </div>
-                <div className="relative">
-                  <input
-                    id="budget-settings-key"
-                    type={showKey ? 'text' : 'password'}
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={draftKey}
-                    onChange={(e) => {
-                      setDraftKey(e.target.value);
-                      setTestResult(null);
-                    }}
-                    placeholder={draftMeta.keyPlaceholder}
-                    className="h-10 w-full rounded-xl border border-[#d7dbd3] bg-white pr-10 pl-3.5 font-mono text-[12.5px] text-[#141714] outline-none transition-colors placeholder:text-[#989e97] focus:border-marca"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey((v) => !v)}
-                    aria-label={showKey ? 'Ocultar chave' : 'Mostrar chave'}
-                    className="absolute top-1/2 right-2.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-[#6a7069] hover:bg-[#f2f4f0] hover:text-[#141714]"
-                  >
-                    {showKey ? (
-                      <EyeOffIcon className="size-3.5" />
-                    ) : (
-                      <EyeIcon className="size-3.5" />
-                    )}
-                  </button>
-                </div>
-                <p className="text-[11.5px] text-[#7a8079]">
-                  Armazenada apenas no localStorage deste navegador; nunca vai para o banco de dados.
-                </p>
-              </div>
-
-              {/* Modelo */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="budget-settings-model"
-                    className="block text-[12px] font-medium text-[#3c413b]"
-                  >
-                    Modelo
-                  </label>
-                  {availableModels.length > 8 && (
-                    <span className="text-[11px] tabular-nums text-[#7a8079]">
-                      {availableModels.length} disponíveis
-                    </span>
-                  )}
-                </div>
-                <ModelCombobox
-                  models={availableModels}
-                  value={draftModel}
-                  onChange={(nextModel) => {
-                    setDraftModel(nextModel);
-                    setTestResult(null);
-                  }}
-                />
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleTestKey()}
-                    disabled={isTesting || !draftKey.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#d7dbd3] bg-white px-3 py-1 text-[11.5px] font-medium text-[#222622] transition-colors hover:bg-[#f2f4f0] disabled:opacity-45"
-                  >
-                    {isTesting && <Loader2Icon className="size-3 animate-spin" />}
-                    <span>{isTesting ? 'Testando...' : 'Testar chave'}</span>
-                  </button>
-                  {testResult && (
-                    <span
-                      className={cn(
-                        'min-w-0 truncate text-[11.5px]',
-                        testResult.ok ? 'text-marca' : 'text-[#9f2d2d]',
-                      )}
-                      title={testResult.ok ? undefined : testResult.message}
+                    </div>
+                    <div
+                      id="assistant-key-status"
+                      role="status"
+                      className="mt-1.5 flex items-start justify-between gap-3 text-[12px] leading-snug"
                     >
-                      {testResult.ok
-                        ? `Conexão OK · ${testResult.latencyMs}ms`
-                        : testResult.message}
-                    </span>
-                  )}
+                      {keyMissing ? (
+                        <p className="text-(--as-erro)">Informe a chave para usar o chat, ou desligue-o acima.</p>
+                      ) : test?.status === 'running' ? (
+                        <p className="text-(--as-suave)">Testando a chave com o modelo escolhido…</p>
+                      ) : test?.status === 'ok' ? (
+                        <p className="font-medium text-(--as-acento)">
+                          Chave e modelo funcionando. Resposta em{' '}
+                          {(test.latencyMs / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s.
+                        </p>
+                      ) : test?.status === 'error' ? (
+                        <p className="min-w-0 break-words text-(--as-erro)">{test.message}</p>
+                      ) : (
+                        <p className="text-(--as-suave)">
+                          Fica neste navegador. O servidor só a repassa ao provedor a cada pergunta, sem gravar.
+                        </p>
+                      )}
+                      {saved.apiKeys[provider].trim() && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveKey}
+                          className={cn('shrink-0 rounded-sm text-(--as-erro) hover:underline', FOCUS)}
+                        >
+                          Remover chave
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <AssistantModelPicker
+                    key={provider}
+                    catalog={catalog}
+                    providerName={meta.shortLabel}
+                    value={model}
+                    onChange={(next) => updateConnection('models', next)}
+                    onRefresh={() => void loadCatalog(provider, apiKey.trim(), true)}
+                    refreshing={refreshing === provider}
+                  />
+
+                  <div>
+                    <p className={FIELD_LABEL}>Esforço de raciocínio</p>
+                    <AssistantEffortTrack
+                      variant="full"
+                      value={draft.effort}
+                      onChange={(effort) => update({ effort })}
+                    />
+                    {modelMeta?.supportsReasoning === false && draft.effort !== 'auto' && (
+                      <p className="mt-1 text-[12px] text-(--as-erro)">
+                        Este modelo não informa suporte a raciocínio: o provedor pode ignorar ou recusar o ajuste.
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
+            </Tabs.Content>
 
-              {/* Esforço de raciocínio */}
-              <div className="space-y-1.5">
-                <span className="block text-[12px] font-medium text-[#3c413b]">
-                  Esforço de raciocínio
-                </span>
-                <div
-                  role="radiogroup"
-                  aria-label="Esforço de raciocínio"
-                  className="grid grid-cols-6 rounded-full bg-[#f2f4f0] p-1"
-                >
-                  {AI_EFFORT_OPTIONS.map((opt) => {
-                    const active = draftEffort === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        title={`${opt.label} — ${opt.description}`}
-                        onClick={() => setDraftEffort(opt.id)}
-                        className={cn(
-                          'rounded-full px-1 py-1.5 text-[11.5px] font-medium transition-all',
-                          active
-                            ? 'bg-white text-[#141714] shadow-xs'
-                            : 'text-[#5c625b] hover:text-[#141714]',
-                        )}
-                      >
-                        {opt.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p
-                  className={cn(
-                    'text-[11.5px]',
-                    selectedModelMeta?.supportsReasoning === false && draftEffort !== 'auto'
-                      ? 'text-[#8a5a18]'
-                      : 'text-[#7a8079]',
-                  )}
-                >
-                  {selectedModelMeta?.supportsReasoning === false && draftEffort !== 'auto'
-                    ? 'Este modelo não anuncia suporte a raciocínio no OpenRouter; o provedor pode ignorar ou recusar o ajuste.'
-                    : selectedEffortMeta.description}
-                </p>
-              </div>
-
-              {/* Instruções adicionais */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="budget-settings-instructions"
-                    className="block text-[12px] font-medium text-[#3c413b]"
-                  >
-                    Instruções adicionais{' '}
-                    <span className="font-normal text-[#7a8079]">(opcional)</span>
+            <Tabs.Content value="chat" className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 outline-none">
+              <div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <label htmlFor="assistant-instructions" className={FIELD_LABEL}>
+                    Instruções para as respostas
                   </label>
-                  <span className="text-[11px] tabular-nums text-[#8a9089]">
-                    {draftInstructions.length}/600
+                  <span className="text-[12px] text-(--as-suave) tabular-nums">
+                    {draft.customInstructions.length}/600
                   </span>
                 </div>
                 <textarea
-                  id="budget-settings-instructions"
-                  rows={2}
+                  id="assistant-instructions"
+                  rows={3}
                   maxLength={600}
-                  value={draftInstructions}
-                  onChange={(e) => setDraftInstructions(e.target.value)}
+                  value={draft.customInstructions}
+                  onChange={(event) => update({ customInstructions: event.target.value })}
                   placeholder="Ex.: responda em tópicos curtos e sempre inclua o percentual liquidado."
-                  className="w-full resize-none rounded-xl border border-[#d7dbd3] bg-white px-3 py-2 text-[12.5px] leading-snug text-[#141714] outline-none transition-colors placeholder:text-[#989e97] focus:border-marca"
+                  className="mt-1.5 w-full resize-none rounded-lg border border-(--as-linha) bg-white px-3 py-2 text-[13px] leading-snug outline-none placeholder:text-(--as-suave) focus:border-(--as-acento)"
                 />
               </div>
 
-              {/* Tipografia do chat */}
-              <div className="space-y-3 border-t border-[#eceee9] pt-3">
-                <div className="space-y-1.5">
-                  <span className="block text-[12px] font-medium text-[#3c413b]">
-                    Tamanho do texto
-                  </span>
-                  <div className="grid grid-cols-3 rounded-full bg-[#f2f4f0] p-1">
-                    {CHAT_FONT_SIZE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setDraftFontSize(opt.id)}
-                        className={cn(
-                          'rounded-full py-1.5 text-[12px] font-medium transition-all',
-                          draftFontSize === opt.id
-                            ? 'bg-white text-[#141714] shadow-xs'
-                            : 'text-[#5c625b] hover:text-[#141714]',
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="block text-[12px] font-medium text-[#3c413b]">
-                    Fonte do texto
-                  </span>
-                  <div className="grid grid-cols-4 rounded-full bg-[#f2f4f0] p-1">
-                    {CHAT_FONT_FAMILY_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setDraftFontFamily(opt.id)}
-                        style={{ fontFamily: opt.css }}
-                        className={cn(
-                          'rounded-full py-1.5 text-[12px] font-medium transition-all',
-                          draftFontFamily === opt.id
-                            ? 'bg-white text-[#141714] shadow-xs'
-                            : 'text-[#5c625b] hover:text-[#141714]',
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Exibir consultas ao banco */}
-              <div className="flex items-center justify-between gap-4 border-t border-[#eceee9] pt-3">
+              <div className="flex items-center justify-between gap-4 border-y border-(--as-linha) py-3">
                 <div className="min-w-0">
-                  <p className="text-[12.5px] font-medium text-[#141714]">
-                    Exibir consultas ao banco
-                  </p>
-                  <p className="text-[11.5px] text-[#6a7069]">
-                    Mostra abaixo da resposta quais tabelas/consultas foram usadas e o tempo.
+                  <p className={FIELD_LABEL}>Mostrar as consultas feitas</p>
+                  <p className="text-[12px] text-(--as-suave)">
+                    Lista, abaixo de cada resposta, de onde vieram os números.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={draftShowToolTrace}
-                  aria-label="Exibir consultas ao banco"
-                  onClick={() => setDraftShowToolTrace((v) => !v)}
-                  className={cn(
-                    'relative inline-flex h-5.5 w-10 shrink-0 items-center rounded-full transition-colors',
-                    draftShowToolTrace ? 'bg-marca' : 'bg-[#d0d5cd]',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
-                      draftShowToolTrace ? 'translate-x-[20px]' : 'translate-x-[3px]',
-                    )}
-                  />
-                </button>
+                <Switch
+                  checked={draft.showToolTrace}
+                  onChange={(showToolTrace) => update({ showToolTrace })}
+                  label="Mostrar as consultas feitas"
+                />
               </div>
-            </div>
-          )}
-          </div>
 
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#e8eae5] px-5 py-3.5">
-            {draftEnabled && (config.apiKeys[draftProvider] ?? '').trim() ? (
-              <button
-                type="button"
-                onClick={handleRemoveKey}
-                className="rounded-full px-3 py-1.5 text-[12px] font-medium text-[#9f2d2d] transition-colors hover:bg-[#fdf2f2]"
+              <div className="grid gap-5 sm:grid-cols-2">
+                <OptionRow
+                  label="Tamanho do texto"
+                  options={CHAT_FONT_SIZE_OPTIONS}
+                  value={draft.fontSize}
+                  onChange={(fontSize) => update({ fontSize })}
+                />
+                <OptionRow
+                  label="Fonte"
+                  options={CHAT_FONT_FAMILY_OPTIONS}
+                  value={draft.fontFamily}
+                  onChange={(fontFamily) => update({ fontFamily })}
+                />
+              </div>
+              <p
+                aria-label="Amostra do texto"
+                style={{ fontFamily: CHAT_FONT_FAMILY_OPTIONS.find((option) => option.id === draft.fontFamily)?.css }}
+                className={CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === draft.fontSize)?.textClass}
               >
-                Remover chave
-              </button>
-            ) : (
-              <span />
-            )}
+                Assim o texto das respostas vai aparecer no chat, com valores como R$ 12.345.678,90 e percentuais
+                como 82,17%.
+              </p>
+            </Tabs.Content>
+          </Tabs.Root>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onOpenChange(false)}
-                className="rounded-full border border-[#d7dbd3] px-3.5 py-1.5 text-[12.5px] font-medium text-[#3c413b] transition-colors hover:bg-[#f2f4f0]"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="rounded-full bg-marca px-4 py-1.5 text-[12.5px] font-medium text-marca-contraste transition-colors hover:bg-marca-hover"
-              >
-                Salvar
-              </button>
-            </div>
-          </div>
+          <footer className="flex shrink-0 items-center gap-2 border-t border-(--as-linha) px-5 py-3">
+            <p role="status" className="min-w-0 flex-1 truncate text-[12px] text-(--as-suave)">
+              {hasChanges ? 'Há alterações não salvas.' : ''}
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className={cn(
+                'h-9 rounded-lg px-3.5 text-[13px] font-medium text-(--as-texto) hover:bg-(--as-fundo)',
+                FOCUS,
+              )}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className={cn(
+                'h-9 rounded-lg bg-(--as-tinta) px-4 text-[13px] font-medium text-white hover:bg-(--as-tinta-hover)',
+                FOCUS,
+              )}
+            >
+              Salvar
+            </button>
+          </footer>
         </form>
       </DialogContent>
     </Dialog>

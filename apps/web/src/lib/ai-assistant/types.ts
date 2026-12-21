@@ -49,6 +49,23 @@ export interface AiModelOption {
   label: string;
   group?: string;
   supportsReasoning?: boolean;
+  /** Sem custo por uso no OpenRouter. */
+  free?: boolean;
+  /** Acompanha a linha: aponta sempre para a versão mais nova e não sai do ar com ela. */
+  evergreen?: boolean;
+  /** Quando entrou no catálogo (segundos desde 1970). */
+  created?: number;
+  /** Data anunciada de retirada ("aaaa-mm-dd"). */
+  expiresAt?: string;
+}
+
+/** Resposta de `GET /api/assistant/models`. */
+export interface ModelCatalogDto {
+  models: AiModelOption[];
+  ids: string[];
+  /** `false`: lista de reserva do código, que pode estar velha. */
+  live: boolean;
+  checkedAt: string | null;
 }
 
 export interface AiProviderMeta {
@@ -61,7 +78,11 @@ export interface AiProviderMeta {
   models: AiModelOption[];
 }
 
+/** Só para quando o catálogo ao vivo não responde (`model-catalog.ts`). */
 export const OPENROUTER_FALLBACK_MODELS: AiModelOption[] = [
+  { id: 'openrouter/free', label: 'Gratuito automático', group: 'Sempre a versão mais nova', free: true, evergreen: true },
+  { id: '~openai/gpt-mini-latest', label: 'GPT Mini Latest', group: 'Sempre a versão mais nova', evergreen: true },
+
   // OpenAI
   { id: 'openai/gpt-6.2-astra-pro', label: 'GPT-6.2 Astra Pro', group: 'OpenAI' },
   { id: 'openai/gpt-6.2-astra', label: 'GPT-6.2 Astra', group: 'OpenAI' },
@@ -175,10 +196,11 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     shortLabel: 'Claude',
     keyPlaceholder: 'sk-ant-...',
     keyDocsUrl: 'https://console.anthropic.com/settings/keys',
-    defaultModel: 'claude-sonnet-4-20250514',
+    defaultModel: 'claude-sonnet-5-5',
     models: [
-      { id: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
-      { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku' },
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+      { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
     ],
   },
   openrouter: {
@@ -187,7 +209,8 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     shortLabel: 'OpenRouter',
     keyPlaceholder: 'sk-or-v1-...',
     keyDocsUrl: 'https://openrouter.ai/keys',
-    defaultModel: 'openai/gpt-4.1-mini',
+    // Apelido do OpenRouter para a versão atual da linha: um modelo fixo aqui um dia sai do ar.
+    defaultModel: '~openai/gpt-mini-latest',
     models: OPENROUTER_FALLBACK_MODELS,
   },
 };
@@ -223,7 +246,10 @@ export interface AssistantChatResponse {
   toolTrace: ToolTraceItem[];
   usage: AssistantUsage;
   provider: AiProviderId;
+  /** Modelo que respondeu; difere do pedido quando houve troca. */
   model: string;
+  /** Explica a troca de modelo, quando houve. */
+  modelNotice?: string;
   year: number | null;
   effort?: AiReasoningEffort;
 }
@@ -256,11 +282,16 @@ export interface HarnessToolCall {
 
 export type HarnessMessage =
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string; toolCalls?: HarnessToolCall[] }
+  | { role: 'assistant'; content: string; toolCalls?: HarnessToolCall[]; providerContent?: unknown }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 
 export interface ProviderTurnResult {
   text: string;
   toolCalls: HarnessToolCall[];
   usage?: AssistantUsage;
+  /**
+   * A resposta no formato do provedor, para voltar intacta na rodada seguinte: modelos
+   * de raciocínio assinam o que pensaram e perdem o fio (ou recusam) sem isso.
+   */
+  providerContent?: unknown;
 }

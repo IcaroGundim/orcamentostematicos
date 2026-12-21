@@ -6,18 +6,24 @@ import {
   createBudgetToolExecutor,
 } from '@/lib/ai-assistant/budget-tools';
 import { runAssistantHarness } from '@/lib/ai-assistant/harness';
+import { loadModelCatalog } from '@/lib/ai-assistant/model-catalog';
+import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
 import { AI_PROVIDERS, type AssistantChatResponse } from '@/lib/ai-assistant/types';
 import { badRequest, getAuthUser, ok, requireRoles } from '@/lib/auth-server';
+import { todayInRioBranco } from '@/lib/procurement';
 import { getCurrentYear } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+/** Acima do tempo total do harness (`DEFAULT_TIME_BUDGET_MS`), para ele concluir sozinho. */
+export const maxDuration = 120;
 
-const chatMessageSchema = z.object({
-  role: z.enum(['user', 'assistant']),
-  content: z.string().trim().min(1).max(8000),
-});
+// A resposta do assistente volta no histórico e pode ser bem maior que uma pergunta:
+// com o mesmo teto, uma tabela longa fazia a pergunta seguinte ser recusada.
+const chatMessageSchema = z.discriminatedUnion('role', [
+  z.object({ role: z.literal('user'), content: z.string().trim().min(1).max(8000) }),
+  z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(60_000) }),
+]);
 
 const chatRequestSchema = z.object({
   provider: z.enum(['openai', 'gemini', 'anthropic', 'openrouter']),
@@ -61,15 +67,24 @@ export async function POST(req: NextRequest) {
   }
 
   const { provider, messages, customInstructions, effort } = parsed.data;
-  const model = parsed.data.model || AI_PROVIDERS[provider].defaultModel;
-  const defaultYear = parsed.data.year ?? (await getCurrentYear());
+  const requested = parsed.data.model || AI_PROVIDERS[provider].defaultModel;
+  const [defaultYear, catalog] = await Promise.all([
+    parsed.data.year ?? getCurrentYear(),
+    loadModelCatalog(provider, apiKey),
+  ]);
+  // Modelo que saiu do catálogo nem é tentado; os demais ficam de reserva para a falha.
+  const replacements = catalog.live ? replacementsFor(requested, catalog.models).map((option) => option.id) : [];
+  const retired = catalog.live && !isListed(requested, catalog.ids) && replacements.length > 0;
+  const [model, ...fallbackModels] = retired ? replacements : [requested, ...replacements];
+  const nameOf = (id: string) => catalog.models.find((option) => option.id === id)?.label ?? id;
 
   try {
     const result = await runAssistantHarness({
       provider,
-      model,
+      model: model!,
+      fallbackModels,
       apiKey,
-      systemPrompt: buildBudgetSystemPrompt(defaultYear, customInstructions),
+      systemPrompt: buildBudgetSystemPrompt(defaultYear, customInstructions, todayInRioBranco()),
       messages,
       effort,
       tools: BUDGET_ASSISTANT_TOOLS,
@@ -81,7 +96,14 @@ export async function POST(req: NextRequest) {
       toolTrace: result.toolTrace,
       usage: result.usage,
       provider,
-      model,
+      model: result.model,
+      ...(result.model !== requested
+        ? {
+            modelNotice: `Respondido por ${nameOf(result.model)}: ${nameOf(requested)} ${
+              !retired && result.switchedBecause === 'busy' ? 'está lotado agora' : 'não está mais disponível'
+            }.`,
+          }
+        : {}),
       year: defaultYear,
       effort: effort ?? 'auto',
     };

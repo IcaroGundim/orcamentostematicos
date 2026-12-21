@@ -2,10 +2,8 @@
 
 import {
   ArrowUpIcon,
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  GaugeIcon,
   Maximize2Icon,
   MessageSquareIcon,
   Minimize2Icon,
@@ -28,13 +26,13 @@ import {
   type AssistantClientConfig,
 } from '@/lib/ai-assistant/client-config';
 import {
-  AI_EFFORT_OPTIONS,
   AI_PROVIDERS,
   type AiReasoningEffort,
   type AssistantChatResponse,
   type ChatTurnMessage,
   type ToolTraceItem,
 } from '@/lib/ai-assistant/types';
+import { AssistantEffortTrack } from '@/components/domain/assistant-effort-track';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -43,13 +41,15 @@ interface UiChatMessage {
   role: 'user' | 'assistant';
   content: string;
   toolTrace?: ToolTraceItem[];
+  modelNotice?: string;
 }
 
 const QUICK_QUESTIONS = [
   'Resumo da execução orçamentária do exercício',
   '5 órgãos com maior dotação e percentual liquidado',
+  'Contratos que vencem nos próximos 90 dias',
   'Situação dos Orçamentos Temáticos (OCAD, OSG e Climático)',
-  'Maiores créditos adicionais e suplementações',
+  'Receita deste ano contra o mesmo período do ano passado',
 ];
 
 function renderInline(text: string): React.ReactNode {
@@ -57,7 +57,7 @@ function renderInline(text: string): React.ReactNode {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-[#141714]">
+        <strong key={idx} className="font-semibold text-(--as-texto)">
           {part.slice(2, -2)}
         </strong>
       );
@@ -112,12 +112,12 @@ function MessageBody({
         .map(parseRow);
 
       blocks.push(
-        <div key={`t-${i}`} className="my-2 overflow-x-auto rounded-lg border border-[#e1e3dd] bg-white">
+        <div key={`t-${i}`} className="my-2 overflow-x-auto rounded-lg border border-(--as-linha) bg-white">
           <table className={cn('w-full border-collapse', tableClass)}>
             <thead>
-              <tr className="border-b border-[#e1e3dd] bg-[#f6f7f5]">
+              <tr className="border-b border-(--as-linha) bg-(--as-fundo)">
                 {headers.map((h, hi) => (
-                  <th key={hi} className="px-2.5 py-1.5 text-left font-medium text-[#141714]">
+                  <th key={hi} className="px-2.5 py-1.5 text-left font-medium text-(--as-texto)">
                     {renderInline(h)}
                   </th>
                 ))}
@@ -125,7 +125,7 @@ function MessageBody({
             </thead>
             <tbody>
               {dataRows.map((row, ri) => (
-                <tr key={ri} className="border-b border-[#eceee9] last:border-b-0">
+                <tr key={ri} className="border-b border-(--as-linha) last:border-b-0">
                   {row.map((cell, ci) => (
                     <td key={ci} className="px-2.5 py-1.5 align-top tabular-nums">
                       {renderInline(cell)}
@@ -143,7 +143,7 @@ function MessageBody({
     const heading = line.match(/^(#{1,4})\s+(.+)$/);
     if (heading) {
       blocks.push(
-        <p key={`h-${i}`} className="mt-2.5 mb-1 font-semibold text-[#141714] first:mt-0">
+        <p key={`h-${i}`} className="mt-2.5 mb-1 font-semibold text-(--as-texto) first:mt-0">
           {renderInline(heading[2])}
         </p>,
       );
@@ -191,7 +191,7 @@ function MessageBody({
     i += 1;
   }
 
-  return <div className={cn('text-[#222622]', textClass)}>{blocks}</div>;
+  return <div className={cn('text-(--as-texto)', textClass)}>{blocks}</div>;
 }
 
 function QuerySources({ trace }: { trace: ToolTraceItem[] }) {
@@ -201,11 +201,11 @@ function QuerySources({ trace }: { trace: ToolTraceItem[] }) {
   const totalMs = trace.reduce((sum, t) => sum + t.durationMs, 0);
 
   return (
-    <div className="mt-2 border-t border-[#e5e7e2] pt-1.5">
+    <div className="mt-2 border-t border-(--as-linha) pt-1.5">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1 text-[11px] text-[#666c65] transition-colors hover:text-[#141714]"
+        className="inline-flex items-center gap-1 text-[11px] text-(--as-suave) transition-colors hover:text-(--as-texto)"
       >
         {open ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
         <span>
@@ -213,14 +213,14 @@ function QuerySources({ trace }: { trace: ToolTraceItem[] }) {
         </span>
       </button>
       {open && (
-        <ul className="mt-1.5 space-y-1 text-[11px] text-[#555b54]">
+        <ul className="mt-1.5 space-y-1 text-[11px] text-(--as-suave)">
           {trace.map((item, idx) => (
             <li key={`${item.name}-${idx}`} className="flex items-baseline justify-between gap-2">
               <span className="truncate">
-                <span className="font-medium text-[#141714]">{item.label}</span>
+                <span className="font-medium text-(--as-texto)">{item.label}</span>
                 {item.summary ? ` — ${item.summary}` : ''}
               </span>
-              <span className="shrink-0 tabular-nums text-[#7b817a]">{item.durationMs}ms</span>
+              <span className="shrink-0 tabular-nums text-(--as-suave)">{item.durationMs}ms</span>
             </li>
           ))}
         </ul>
@@ -259,107 +259,6 @@ function loadSavedPanelSize(): { width: number; height: number } {
     // ignore storage errors
   }
   return clampPanelSize(DEFAULT_PANEL_SIZE);
-}
-
-function EffortQuickSelect({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: AiReasoningEffort;
-  disabled?: boolean;
-  onChange: (next: AiReasoningEffort) => void;
-}) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function onPointerDown(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [menuOpen]);
-
-  const current = AI_EFFORT_OPTIONS.find((opt) => opt.id === value) ?? AI_EFFORT_OPTIONS[0];
-
-  return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        aria-haspopup="listbox"
-        aria-expanded={menuOpen}
-        aria-label={`Esforço de raciocínio: ${current.label}`}
-        title={`Esforço de raciocínio: ${current.label}`}
-        onClick={() => setMenuOpen((v) => !v)}
-        className={cn(
-          'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium transition-colors disabled:opacity-45',
-          value === 'auto'
-            ? 'text-[#5c625b] hover:bg-[#eceee9] hover:text-[#141714]'
-            : 'bg-[#eef4f0] text-marca hover:bg-[#e2ece5]',
-        )}
-      >
-        <GaugeIcon className="size-3.5 shrink-0" />
-        <span>{current.shortLabel}</span>
-        <ChevronDownIcon
-          className={cn('size-3 shrink-0 transition-transform duration-150', menuOpen && 'rotate-180')}
-        />
-      </button>
-
-      {menuOpen && (
-        <div
-          role="listbox"
-          aria-label="Selecionar esforço de raciocínio"
-          className="absolute bottom-[calc(100%+8px)] left-0 z-30 w-56 overflow-hidden rounded-2xl border border-[#d7dbd3] bg-white p-1.5 shadow-[0_14px_34px_-10px_rgba(20,23,20,0.22)]"
-        >
-          <div className="px-2.5 pt-1.5 pb-1 text-[10.5px] font-semibold tracking-wide text-[#7a8079] uppercase">
-            Esforço de raciocínio
-          </div>
-          {AI_EFFORT_OPTIONS.map((opt) => {
-            const selected = opt.id === value;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onClick={() => {
-                  onChange(opt.id);
-                  setMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors',
-                  selected ? 'bg-[#eef4f0] text-[#141714]' : 'text-[#222622] hover:bg-[#f5f6f3]',
-                )}
-              >
-                <span className="min-w-0">
-                  <span className="block text-[12px] font-medium">{opt.label}</span>
-                  <span className="block truncate text-[10.5px] text-[#7a8079]">
-                    {opt.description}
-                  </span>
-                </span>
-                {selected && <CheckIcon className="size-3.5 shrink-0 text-marca" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export interface BudgetAssistantWidgetProps {
@@ -472,6 +371,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
           role: 'assistant',
           content: response.reply,
           toolTrace: response.toolTrace,
+          modelNotice: response.modelNotice,
         },
       ]);
     } catch (err) {
@@ -554,8 +454,9 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
     }
   }
 
+  // O chat fica acima dos diálogos; some enquanto as configurações dele estão abertas.
   return createPortal(
-    <div className="fixed right-5 bottom-5 z-[60] flex flex-col items-end gap-3">
+    <div className="assistente fixed right-5 bottom-5 z-[60] flex flex-col items-end gap-3 [body:has([data-assistant-settings])_&]:hidden">
       {open && (
         <section
           aria-label="Consulta ao orçamento"
@@ -565,7 +466,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
             fontFamily: fontFamilyMeta.css,
           }}
           className={cn(
-            'relative flex max-h-[calc(100svh-6rem)] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-[24px] border border-[#d7dbd3] bg-white text-[#141714] shadow-[0_20px_50px_-15px_rgba(20,23,20,0.22)]',
+            'relative flex max-h-[calc(100svh-6rem)] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-xl border border-(--as-tinta) bg-white text-(--as-texto) shadow-[0_16px_40px_-16px_rgba(20,38,59,0.45)]',
             isResizing && 'select-none',
           )}
         >
@@ -578,7 +479,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
             onPointerDown={(e) => startResize('left', e)}
             className="group absolute top-6 bottom-6 left-0 z-20 flex w-2.5 cursor-ew-resize items-center justify-start pl-0.5"
           >
-            <span className="h-9 w-1 rounded-full bg-[#cfd4cc] transition-colors group-hover:bg-marca/70" />
+            <span className="h-9 w-1 rounded-full bg-(--as-linha) transition-colors group-hover:bg-(--as-acento)" />
           </div>
           <div
             role="separator"
@@ -588,7 +489,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
             onPointerDown={(e) => startResize('top', e)}
             className="group absolute top-0 right-6 left-6 z-20 flex h-2.5 cursor-ns-resize items-start justify-center pt-0.5"
           >
-            <span className="h-1 w-9 rounded-full bg-[#cfd4cc] transition-colors group-hover:bg-marca/70" />
+            <span className="h-1 w-9 rounded-full bg-white/35 transition-colors group-hover:bg-(--as-realce)" />
           </div>
           <div
             aria-label="Redimensionar janela"
@@ -596,20 +497,20 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
             onPointerDown={(e) => startResize('top-left', e)}
             className="group absolute top-0 left-0 z-30 flex size-6 cursor-nwse-resize items-start justify-start p-2"
           >
-            <span className="size-2.5 rounded-tl-[4px] border-t-2 border-l-2 border-[#c2c8be] transition-colors group-hover:border-marca" />
+            <span className="size-2.5 rounded-tl-[4px] border-t-2 border-l-2 border-white/40 transition-colors group-hover:border-(--as-realce)" />
           </div>
 
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#e8eae5] px-5 py-3.5">
+          <header className="flex shrink-0 items-center justify-between gap-2 bg-(--as-tinta) px-5 py-3.5 text-white">
             <div className="min-w-0">
               <div className="flex items-baseline gap-2">
-                <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[#141714]">
+                <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.01em]">
                   Consulta ao orçamento
                 </h2>
                 {year != null && (
-                  <span className="font-mono text-[11.5px] text-[#6a7069]">{year}</span>
+                  <span className="text-[13px] font-semibold text-(--as-realce) tabular-nums">{year}</span>
                 )}
               </div>
-              <p className="truncate text-[11.5px] text-[#6a7069]">
+              <p className="truncate text-[11.5px] text-white/75">
                 {activeMeta.shortLabel} · {config.models[config.activeProvider] || activeMeta.defaultModel}
               </p>
             </div>
@@ -623,7 +524,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                     setErrorMsg(null);
                   }}
                   title="Nova conversa"
-                  className="flex size-8 items-center justify-center rounded-full text-[#5c625b] transition-colors hover:bg-[#f2f4f0] hover:text-[#141714]"
+                  className="flex size-8 items-center justify-center rounded-md text-white/80 outline-none transition-colors hover:bg-(--as-tinta-hover) hover:text-white focus-visible:ring-2 focus-visible:ring-(--as-realce)"
                 >
                   <RotateCcwIcon className="size-3.5" />
                 </button>
@@ -632,7 +533,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                 type="button"
                 onClick={toggleExpand}
                 title={isExpanded ? 'Restaurar tamanho' : 'Expandir janela'}
-                className="flex size-8 items-center justify-center rounded-full text-[#5c625b] transition-colors hover:bg-[#f2f4f0] hover:text-[#141714]"
+                className="flex size-8 items-center justify-center rounded-md text-white/80 outline-none transition-colors hover:bg-(--as-tinta-hover) hover:text-white focus-visible:ring-2 focus-visible:ring-(--as-realce)"
               >
                 {isExpanded ? (
                   <Minimize2Icon className="size-3.5" />
@@ -644,7 +545,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                 type="button"
                 onClick={() => requestOpenAssistantSettings()}
                 title="Configurações"
-                className="flex size-8 items-center justify-center rounded-full text-[#5c625b] transition-colors hover:bg-[#f2f4f0] hover:text-[#141714]"
+                className="flex size-8 items-center justify-center rounded-md text-white/80 outline-none transition-colors hover:bg-(--as-tinta-hover) hover:text-white focus-visible:ring-2 focus-visible:ring-(--as-realce)"
               >
                 <SlidersHorizontalIcon className="size-3.5" />
               </button>
@@ -652,7 +553,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                 type="button"
                 onClick={() => setOpen(false)}
                 title="Fechar"
-                className="flex size-8 items-center justify-center rounded-full text-[#5c625b] transition-colors hover:bg-[#f2f4f0] hover:text-[#141714]"
+                className="flex size-8 items-center justify-center rounded-md text-white/80 outline-none transition-colors hover:bg-(--as-tinta-hover) hover:text-white focus-visible:ring-2 focus-visible:ring-(--as-realce)"
               >
                 <XIcon className="size-4" />
               </button>
@@ -662,16 +563,16 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
           <div className="flex-1 overflow-y-auto px-4 py-4">
             {messages.length === 0 ? (
               <div className="flex h-full flex-col justify-end gap-2 pb-1">
-                <p className="px-1 text-[12.5px] text-[#6a7069]">
-                  Pergunte sobre execução (QDD), créditos adicionais, emendas, temas, folha ou receitas.
+                <p className="px-1 text-[12.5px] text-(--as-suave)">
+                  Pergunte sobre execução, emendas, contratos, fornecedores, receitas, folha ou temáticos.
                 </p>
-                <div className="flex flex-col gap-1.5 pt-1">
+                <div className="flex flex-col divide-y divide-(--as-linha) border-y border-(--as-linha)">
                   {QUICK_QUESTIONS.map((q) => (
                     <button
                       key={q}
                       type="button"
                       onClick={() => void sendQuestion(q)}
-                      className="rounded-2xl border border-[#e3e6e0] bg-[#fafbf9] px-3.5 py-2 text-left text-[12.5px] text-[#222622] transition-colors hover:border-[#c2c8be] hover:bg-[#f2f4f0]"
+                      className="px-1 py-2.5 text-left text-[13px] text-(--as-acento) outline-none transition-colors hover:bg-(--as-fundo) focus-visible:bg-(--as-fundo)"
                     >
                       {q}
                     </button>
@@ -679,7 +580,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                 </div>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {messages.map((msg) => (
                   <div
                     key={msg.id}
@@ -690,10 +591,9 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                   >
                     <div
                       className={cn(
-                        'max-w-[90%] px-3.5 py-2.5',
                         msg.role === 'user'
-                          ? cn('rounded-2xl rounded-br-sm bg-marca text-marca-contraste', fontSizeMeta.textClass)
-                          : 'rounded-2xl rounded-bl-sm bg-[#f5f6f3] text-[#141714]',
+                          ? cn('max-w-[85%] rounded-lg bg-(--as-tinta) px-3.5 py-2 text-white', fontSizeMeta.textClass)
+                          : 'w-full px-1 text-(--as-texto)',
                       )}
                     >
                       {msg.role === 'user' ? (
@@ -705,6 +605,18 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                             textClass={fontSizeMeta.textClass}
                             tableClass={fontSizeMeta.tableClass}
                           />
+                          {msg.modelNotice && (
+                            <p className="mt-2 text-[11.5px] text-(--as-suave)">
+                              {msg.modelNotice}{' '}
+                              <button
+                                type="button"
+                                onClick={() => requestOpenAssistantSettings()}
+                                className="text-(--as-acento) hover:underline"
+                              >
+                                Trocar modelo
+                              </button>
+                            </p>
+                          )}
                           {config.showToolTrace && msg.toolTrace && msg.toolTrace.length > 0 && (
                             <QuerySources trace={msg.toolTrace} />
                           )}
@@ -715,14 +627,14 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                 ))}
 
                 {isSending && (
-                  <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm bg-[#f5f6f3] px-3.5 py-2 text-[12px] text-[#5c625b]">
-                    <span className="size-1.5 animate-pulse rounded-full bg-marca" />
+                  <div className="inline-flex items-center gap-2 px-1 text-[12.5px] text-(--as-suave)">
+                    <span className="size-2 animate-pulse rounded-full bg-(--as-realce) motion-reduce:animate-none" />
                     <span>Consultando dados...</span>
                   </div>
                 )}
 
                 {errorMsg && (
-                  <div className="rounded-2xl border border-[#efcaca] bg-[#fdf4f4] px-3.5 py-2.5 text-[12px] text-[#8f2626]">
+                  <div className="border-t border-(--as-erro)/40 px-1 pt-2.5 text-[12.5px] text-(--as-erro)">
                     <p>{errorMsg}</p>
                     <button
                       type="button"
@@ -739,8 +651,8 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
             )}
           </div>
 
-          <div className="shrink-0 border-t border-[#e8eae5] bg-white px-3.5 py-3">
-            <div className="rounded-[22px] border border-[#d7dbd3] bg-[#fafbf9] px-3 pt-2 pb-1.5 transition-colors focus-within:border-marca focus-within:bg-white">
+          <div className="shrink-0 border-t border-(--as-linha) bg-(--as-fundo) px-3.5 py-3">
+            <div className="rounded-lg border border-(--as-linha) bg-white px-3 pt-2 pb-1.5 transition-colors focus-within:border-(--as-acento)">
               <textarea
                 rows={1}
                 value={input}
@@ -749,12 +661,12 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                 disabled={isSending}
                 placeholder="Pergunte sobre os dados do orçamento..."
                 className={cn(
-                  'max-h-28 min-h-[28px] w-full resize-none bg-transparent px-0.5 py-0.5 text-[#141714] outline-none placeholder:text-[#8c928b]',
+                  'max-h-28 min-h-[28px] w-full resize-none bg-transparent px-0.5 py-0.5 text-(--as-texto) outline-none placeholder:text-(--as-suave)',
                   fontSizeMeta.textClass,
                 )}
               />
               <div className="mt-1 flex items-center justify-between gap-2">
-                <EffortQuickSelect
+                <AssistantEffortTrack
                   value={config.effort}
                   disabled={isSending}
                   onChange={handleEffortChange}
@@ -764,7 +676,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
                   disabled={isSending || !input.trim()}
                   onClick={() => void sendQuestion()}
                   aria-label="Enviar"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-marca text-marca-contraste transition-opacity hover:bg-marca-hover disabled:opacity-35"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--as-tinta) text-white outline-none transition-colors hover:bg-(--as-tinta-hover) focus-visible:ring-2 focus-visible:ring-(--as-acento) focus-visible:ring-offset-2 disabled:opacity-35"
                 >
                   <ArrowUpIcon className="size-4" />
                 </button>
@@ -780,7 +692,7 @@ export function BudgetAssistantWidget({ year = null }: BudgetAssistantWidgetProp
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? 'Fechar consulta ao orçamento' : 'Abrir consulta ao orçamento'}
         aria-expanded={open}
-        className="relative flex h-11 w-11 items-center justify-center rounded-full bg-marca text-marca-contraste ring-2 ring-white/90 shadow-[0_10px_24px_-6px_rgba(20,23,20,0.35)] transition-transform duration-150 hover:scale-[1.04] hover:bg-marca-hover active:scale-95"
+        className="relative flex h-11 w-11 items-center justify-center rounded-full bg-(--as-tinta) text-(--as-realce) ring-2 ring-white outline-none transition-colors hover:bg-(--as-tinta-hover) focus-visible:ring-(--as-acento)"
       >
         {open ? <XIcon className="size-4.5" /> : <MessageSquareIcon className="size-4.5" />}
       </button>

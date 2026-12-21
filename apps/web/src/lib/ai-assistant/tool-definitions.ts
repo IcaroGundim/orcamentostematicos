@@ -1,0 +1,260 @@
+/**
+ * Consultas que o modelo pode pedir (puro: só nomes, descrições e parâmetros).
+ *
+ * Todas as definições vão em toda chamada ao provedor, então são poucas consultas com
+ * bons filtros, e não uma por pergunta. A execução está em `budget-tools.ts`.
+ */
+
+import { PROCUREMENT_SITUATIONS, PROCUREMENT_TYPES } from '@/lib/procurement';
+import { SUPPLIER_SORTS } from '@/lib/procurement-suppliers';
+import { REVENUE_CATEGORIES } from '@/lib/revenue';
+import { EXECUTION_DIMENSIONS, EXECUTION_SORTS } from './execution-query';
+import type { AssistantToolDefinition, JsonSchemaProperty } from './types';
+
+const text = (description: string): JsonSchemaProperty => ({ type: 'string', description });
+const integer = (description: string): JsonSchemaProperty => ({ type: 'integer', description });
+const flag = (description: string): JsonSchemaProperty => ({ type: 'boolean', description });
+const choice = (values: readonly string[], description: string): JsonSchemaProperty => ({
+  type: 'string',
+  description,
+  enum: [...values],
+});
+
+const THEMES = ['OCAD', 'OSG', 'CLIMATICO'] as const;
+const YEAR = integer('Exercício. Omitido: o exercício aberto na tela.');
+const ORGANIZATION = text('Órgão por código, sigla ou nome (ex.: "721", "SESACRE", "educação").');
+const ORDER = choice(['desc', 'asc'], 'Maior primeiro (desc, padrão) ou menor primeiro (asc).');
+const SEARCH_HINT =
+  'Todos os termos precisam aparecer; ignora acento e plural. Separe sinônimos com "|" (ex.: "merenda | alimentação escolar").';
+
+const EXECUTION_FILTERS: Record<string, JsonSchemaProperty> = {
+  year: YEAR,
+  organization: ORGANIZATION,
+  unit: text('Unidade por nome ou "órgão/unidade" (ex.: "721/607").'),
+  source: text('Fonte de recurso por código ou nome. "100" é o Tesouro (15000100); "FUNDEB" cobre todas as fontes do fundo.'),
+  element: text('Elemento de despesa por código ou nome (ex.: "14", "diárias", "obras").'),
+  expenseGroup: text('Grupo de despesa por código ou nome (ex.: "1" ou "pessoal"; "4" ou "investimentos").'),
+  functionName: text('Função de governo por código ou nome (ex.: "12", "saúde").'),
+  subfunction: text('Subfunção por código ou nome (ex.: "365", "educação infantil").'),
+  theme: choice(THEMES, 'Só ações marcadas neste orçamento temático (valor inteiro, sem ponderador).'),
+  amendmentsOnly: flag('Só emendas parlamentares.'),
+};
+
+export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
+  {
+    name: 'get_data_coverage',
+    label: 'Dados disponíveis',
+    description:
+      'Diz quais bases existem, quais anos cada uma cobre e a data da última atualização: QDD (execução), receitas, folha, licitações e contratos, entregas temáticas. Use quando não souber se um ano ou tema existe, ou se o usuário perguntar o que você consegue consultar.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'search_all_data',
+    label: 'Busca em todas as bases',
+    description:
+      'Procura um assunto, nome ou número em todas as bases de uma vez: órgãos e unidades, ações do QDD, fontes, elementos e funções, licitações e contratos, fornecedores, entregas das secretarias, receitas e folha. Devolve quantos resultados há em cada base e os principais. É o melhor começo quando a pergunta não diz em que base está a resposta ("o que temos sobre creches?"). Depois aprofunde com a consulta da base certa; não some valores de bases diferentes.',
+    parameters: {
+      type: 'object',
+      properties: { query: text(`Assunto, nome ou número. ${SEARCH_HINT}`), year: YEAR },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'query_execution',
+    label: 'Execução orçamentária',
+    description:
+      'Soma a execução do QDD (dotação inicial, alteração, atualizada, empenhado, liquidado, pago, disponível) com qualquer combinação de filtros e agrupa por uma dimensão. Serve para totais, rankings, composição da despesa e comparação entre exercícios (compareYear). Os totais são sempre do recorte inteiro, mesmo quando a lista vem limitada. Com um órgão escolhido, traz à parte a folha dele, inclusive a paga pela SEAD.',
+    parameters: {
+      type: 'object',
+      properties: {
+        ...EXECUTION_FILTERS,
+        text: text(`Texto no nome da ação, código, unidade, órgão ou função. ${SEARCH_HINT}`),
+        groupBy: choice(
+          EXECUTION_DIMENSIONS,
+          'Agrupamento (padrão: organization). category = corrente/capital; expenseGroup = pessoal, custeio, investimentos; element = tipo de gasto; amendmentType só com emendas.',
+        ),
+        compareYear: integer('Outro exercício para comparar linha a linha.'),
+        sortBy: choice(EXECUTION_SORTS, 'Ordenação (padrão: updatedBudget). executionPct = liquidado ÷ dotação atualizada.'),
+        order: ORDER,
+        minBudget: { type: 'number', description: 'Ignora linhas com dotação atualizada menor que este valor em reais (útil em rankings de percentual).' },
+        limit: integer('Linhas devolvidas (padrão 15, máximo 60).'),
+      },
+    },
+  },
+  {
+    name: 'search_budget_actions',
+    label: 'Busca de ações do QDD',
+    description:
+      'Lista ações orçamentárias (programas, projetos, obras, emendas) com nome, órgão, unidade, função, valores e marcações temáticas. Procura no nome da ação, no código, na unidade, no órgão e na função. Use para achar "a ação de X" e obter o id para get_action_details.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: text(`O que procurar. ${SEARCH_HINT}`),
+        ...EXECUTION_FILTERS,
+        sortBy: choice(EXECUTION_SORTS, 'Ordenação (padrão: updatedBudget).'),
+        order: ORDER,
+        limit: integer('Ações devolvidas (padrão 12, máximo 40).'),
+      },
+    },
+  },
+  {
+    name: 'get_action_details',
+    label: 'Detalhe da ação',
+    description:
+      'Abre uma ação: linhas de despesa por natureza e fonte, marcações temáticas com justificativa e o que a secretaria informou nas entregas. Informe actionId (de search_budget_actions) ou o código da ação, com o órgão se o código se repetir.',
+    parameters: {
+      type: 'object',
+      properties: {
+        actionId: text('Id devolvido por search_budget_actions.'),
+        actionCode: text('Código do projeto/atividade (ex.: "20490000").'),
+        organization: ORGANIZATION,
+        year: YEAR,
+      },
+    },
+  },
+  {
+    name: 'get_budget_credits',
+    label: 'Créditos adicionais',
+    description:
+      'Mostra como a dotação mudou desde a lei orçamentária: acréscimos, reduções e saldo por órgão, ação, fonte ou grupo de despesa, linha a linha do QDD. Acréscimos e reduções são limites inferiores (remanejamento dentro da mesma linha não aparece); só o saldo é exato.',
+    parameters: {
+      type: 'object',
+      properties: {
+        ...EXECUTION_FILTERS,
+        text: text(`Texto no nome da ação. ${SEARCH_HINT}`),
+        groupBy: choice(['organization', 'action', 'source', 'expenseGroup'], 'Agrupamento (padrão: organization).'),
+        focus: choice(['increases', 'reductions', 'net'], 'O que ordenar: acréscimos (padrão), reduções ou saldo.'),
+        limit: integer('Linhas devolvidas (padrão 12, máximo 40).'),
+      },
+    },
+  },
+  {
+    name: 'get_thematic_summary',
+    label: 'Orçamentos temáticos',
+    description:
+      'Resumo dos orçamentos temáticos com o ponderador aplicado: planejado e liquidado por tema, eixo, classificação e órgão, e a situação das entregas. OCAD = criança e adolescente; OSG = sensível ao gênero; CLIMATICO = climático. Um mesmo gasto pode estar em mais de um tema: não some os temas.',
+    parameters: {
+      type: 'object',
+      properties: {
+        year: YEAR,
+        theme: choice(THEMES, 'Um tema só. Omitido: os três.'),
+        organization: ORGANIZATION,
+      },
+    },
+  },
+  {
+    name: 'query_deliveries',
+    label: 'Entregas das secretarias',
+    description:
+      'Consulta o que as secretarias informaram sobre as ações temáticas: situação do preenchimento (rascunho, enviado, devolvido, aprovado), descrição do realizado, entregas por município, público atendido e comentários da SEPLAN. Só existe no exercício em que as secretarias preenchem.',
+    parameters: {
+      type: 'object',
+      properties: {
+        year: YEAR,
+        query: text(`Texto na ação, na descrição ou nas entregas. ${SEARCH_HINT}`),
+        theme: choice(THEMES, 'Tema.'),
+        status: choice(['RASCUNHO', 'ENVIADO', 'DEVOLVIDO', 'APROVADO'], 'Situação.'),
+        organization: ORGANIZATION,
+        municipality: text('Município do Acre onde houve entrega.'),
+        limit: integer('Registros devolvidos (padrão 10, máximo 30).'),
+      },
+    },
+  },
+  {
+    name: 'get_revenue',
+    label: 'Receitas do Estado',
+    description:
+      'Arrecadação do Estado: bruto, deduções, líquido, previsão e percentual realizado, por categoria e por mês, com a comparação contra o mesmo período do ano anterior. Com history=true devolve a série anual desde 2016. A receita não é separada por fonte nem por órgão.',
+    parameters: {
+      type: 'object',
+      properties: {
+        year: integer('Ano. Omitido: o exercício da tela, se houver receita coletada; senão o mais recente.'),
+        category: choice(
+          REVENUE_CATEGORIES.map((category) => category.key),
+          'Uma categoria só, com a série mensal. OUTRAS_TRANSF = outras transferências correntes; INTRA = intraorçamentárias.',
+        ),
+        history: flag('Série anual de todos os anos, em vez de um ano.'),
+      },
+    },
+  },
+  {
+    name: 'get_powers_transfer',
+    label: 'Duodécimo dos Poderes',
+    description:
+      'Duodécimo da Assembleia, Tribunal de Justiça, Tribunal de Contas, Ministério Público e Defensoria pela regra da LDO: receita líquida de base, percentual legal, valor devido, dotação e percentual efetivo. Existe para os exercícios com regra cadastrada.',
+    parameters: { type: 'object', properties: { year: YEAR } },
+  },
+  {
+    name: 'get_payroll',
+    label: 'Folha de pagamento',
+    description:
+      'Folha do Estado no Portal da Transparência, só agregados (sem nomes): vínculos, bruto, descontos e líquido por tipo de contrato, órgão, carreira ou órgão × contrato. Inclui aposentados e pensionistas. Para o gasto de folha no orçamento, use query_execution com o órgão.',
+    parameters: {
+      type: 'object',
+      properties: {
+        dimension: choice(
+          ['CONTRACT_TYPE', 'ORGANIZATION', 'CAREER', 'ORGANIZATION_CONTRACT'],
+          'Recorte (padrão: CONTRACT_TYPE).',
+        ),
+        search: text(`Órgão, carreira, situação ou tipo de contrato. ${SEARCH_HINT}`),
+        year: integer('Ano da folha. Omitido: a mais recente.'),
+        month: integer('Mês da folha (1 a 12).'),
+        limit: integer('Grupos devolvidos (padrão 20, máximo 60).'),
+      },
+    },
+  },
+  {
+    name: 'search_procurements',
+    label: 'Licitações e contratos',
+    description:
+      'Procura licitações, contratos, dispensas, inexigibilidades, adesões, credenciamentos e fiscais publicados no TCE-AC desde 2021, com objeto, número, valor, vigência e fornecedor, e calcula os indicadores do recorte (taxa de êxito, economia, contratação direta, vigentes, a vencer). Sem ano, procura em todos. O contrato nasce da licitação: nunca some tipos diferentes. O valor é o do contrato, não o pago.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: text(`Objeto, número, processo, órgão ou fornecedor. ${SEARCH_HINT}`),
+        type: choice(PROCUREMENT_TYPES, 'Tipo de registro. Omitido: todos, menos fiscais.'),
+        year: integer('Ano do processo no portal. Omitido: todos os anos.'),
+        organization: ORGANIZATION,
+        situation: choice(PROCUREMENT_SITUATIONS, 'Situação. VIGENTE e ENCERRADO valem para contratos e adesões; as demais, para licitações.'),
+        expiringInDays: integer('Só contratos vigentes que vencem nos próximos N dias.'),
+        minValue: { type: 'number', description: 'Valor mínimo em reais.' },
+        maxValue: { type: 'number', description: 'Valor máximo em reais.' },
+        groupBy: choice(['type', 'year', 'organization', 'modality', 'situation'], 'Quebra dos indicadores, além da lista.'),
+        sortBy: choice(['value', 'start', 'end', 'relevance'], 'Ordenação (padrão: value; com expiringInDays, end).'),
+        order: ORDER,
+        limit: integer('Registros devolvidos (padrão 10, máximo 40).'),
+      },
+    },
+  },
+  {
+    name: 'query_suppliers',
+    label: 'Fornecedores',
+    description:
+      'Ranking e busca de fornecedores do Estado em todos os anos coletados: contratos, contratos vigentes, outras contratações, principal órgão e concentração nos dez maiores. O portal não publica CNPJ: grafias diferentes da mesma empresa ficam separadas.',
+    parameters: {
+      type: 'object',
+      properties: {
+        search: text(`Nome do fornecedor. ${SEARCH_HINT}`),
+        organization: ORGANIZATION,
+        year: integer('Ano do registro. Omitido: todos.'),
+        onlyActive: flag('Só quem tem contrato vigente.'),
+        sortBy: choice(SUPPLIER_SORTS, 'Ordenação (padrão: contractValue).'),
+        limit: integer('Fornecedores devolvidos (padrão 10, máximo 40).'),
+      },
+    },
+  },
+  {
+    name: 'get_supplier_profile',
+    label: 'Perfil do fornecedor',
+    description:
+      'Tudo sobre um fornecedor: contratos e contratações por órgão e por ano, média por contrato e os registros mais recentes. Se o nome corresponder a mais de um, devolve os candidatos.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: text('Nome do fornecedor, de preferência como em query_suppliers.'),
+        limit: integer('Registros devolvidos (padrão 12, máximo 40).'),
+      },
+      required: ['name'],
+    },
+  },
+];

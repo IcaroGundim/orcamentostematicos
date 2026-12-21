@@ -52,15 +52,25 @@ const ANTHROPIC_MAX_TOKENS_BY_EFFORT: Record<ActiveReasoningEffort, number> = {
   max: 32768,
 };
 
+/**
+ * O que dá para fazer com o erro:
+ * - `model`: o modelo não existe mais ou não serve; outro pode responder;
+ * - `busy`: o modelo está lotado ou fora do ar agora;
+ * - `temperature` / `effort`: o modelo recusa esse ajuste; sem ele, responde.
+ */
+export type AiProviderErrorReason = 'model' | 'busy' | 'temperature' | 'effort';
+
 export class AiProviderError extends Error {
   readonly status: number;
   readonly provider: AiProviderId;
+  readonly reason?: AiProviderErrorReason;
 
-  constructor(provider: AiProviderId, status: number, message: string) {
+  constructor(provider: AiProviderId, status: number, message: string, reason?: AiProviderErrorReason) {
     super(message);
     this.name = 'AiProviderError';
     this.provider = provider;
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -71,7 +81,11 @@ export interface ProviderCallInput {
   systemPrompt: string;
   messages: HarnessMessage[];
   tools: AssistantToolDefinition[];
+  /** `none`: as definições vão junto, mas o modelo só pode responder em texto. */
+  toolChoice?: 'auto' | 'none';
   effort?: AiReasoningEffort;
+  /** Modelo que só aceita a temperatura padrão. */
+  omitTemperature?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
@@ -95,7 +109,23 @@ function extractErrorMessage(bodyText: string): string {
 
 function mapProviderHttpError(provider: AiProviderId, status: number, bodyText: string): AiProviderError {
   const detail = extractErrorMessage(bodyText);
-  if (status === 401 || status === 403) {
+  // "Not a valid model ID", "does not exist", "no endpoints found that support tool use"…
+  const modelRejected =
+    status === 404 ||
+    ((status === 400 || status === 403) &&
+      /model|endpoint/i.test(detail) &&
+      /not a valid|invalid model|not found|not exist|not have access|no longer|deprecated|retired|decommission|no endpoints|not support(ed)? .*tool|tool.* not support/i.test(
+        detail,
+      ));
+  if (modelRejected) {
+    return new AiProviderError(
+      provider,
+      400,
+      `Modelo não encontrado ou indisponível para esta chave (${provider}): ${detail}`,
+      'model',
+    );
+  }
+  if (status === 401 || status === 403 || (status === 400 && /api key/i.test(detail))) {
     return new AiProviderError(
       provider,
       401,
@@ -107,19 +137,18 @@ function mapProviderHttpError(provider: AiProviderId, status: number, bodyText: 
       provider,
       429,
       `Limite de requisições ou cota excedida no provedor (${provider}). Aguarde ou verifique seu plano.`,
+      'busy',
     );
   }
-  if (status === 404) {
-    return new AiProviderError(
-      provider,
-      400,
-      `Modelo não encontrado ou indisponível para esta chave (${provider}): ${detail}`,
-    );
-  }
+  let reason: AiProviderErrorReason | undefined;
+  if (status >= 500) reason = 'busy';
+  else if (status === 400 && /temperature/i.test(detail)) reason = 'temperature';
+  else if (status === 400 && /reasoning|effort|thinking/i.test(detail)) reason = 'effort';
   return new AiProviderError(
     provider,
     502,
     `Erro na API do provedor (${provider}, HTTP ${status}): ${detail || 'resposta inesperada.'}`,
+    reason,
   );
 }
 
@@ -198,6 +227,7 @@ async function callOpenAiCompatible(
           },
         }));
       }
+      if (msg.providerContent) entry.reasoning_details = msg.providerContent;
       messages.push(entry);
     } else if (msg.role === 'tool') {
       messages.push({
@@ -221,7 +251,7 @@ async function callOpenAiCompatible(
     } else {
       body.reasoning_effort = activeEffort;
     }
-  } else {
+  } else if (!input.omitTemperature) {
     body.temperature = 0.2;
   }
 
@@ -234,7 +264,7 @@ async function callOpenAiCompatible(
         parameters: t.parameters,
       },
     }));
-    body.tool_choice = 'auto';
+    body.tool_choice = input.toolChoice ?? 'auto';
   }
 
   const response = await fetchWithTimeout(
@@ -261,6 +291,8 @@ async function callOpenAiCompatible(
     choices?: Array<{
       message?: {
         content?: string | null;
+        /** Só o OpenRouter devolve; precisa voltar igual para o modelo seguir o raciocínio. */
+        reasoning_details?: unknown[];
         tool_calls?: Array<{
           id?: string;
           function?: { name?: string; arguments?: string };
@@ -290,6 +322,10 @@ async function callOpenAiCompatible(
     text: choice?.content?.trim() ?? '',
     toolCalls,
     usage,
+    providerContent:
+      input.provider === 'openrouter' && choice?.reasoning_details?.length
+        ? choice.reasoning_details
+        : undefined,
   };
 }
 
@@ -301,7 +337,12 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
 
   for (const msg of input.messages) {
     if (msg.role === 'user') {
-      contents.push({ role: 'user', parts: [{ text: msg.content }] });
+      // O Gemini espera turnos alternados: texto logo após resultados entra no mesmo turno.
+      const prev = contents[contents.length - 1];
+      if (prev?.role === 'user') prev.parts.push({ text: msg.content });
+      else contents.push({ role: 'user', parts: [{ text: msg.content }] });
+    } else if (msg.role === 'assistant' && Array.isArray(msg.providerContent)) {
+      contents.push({ role: 'model', parts: msg.providerContent as Array<Record<string, unknown>> });
     } else if (msg.role === 'assistant') {
       const parts: Array<Record<string, unknown>> = [];
       if (msg.content) parts.push({ text: msg.content });
@@ -338,7 +379,9 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
     : undefined;
   const generationConfig: Record<string, unknown> = thinkingConfig
     ? { thinkingConfig }
-    : { temperature: 0.2 };
+    : input.omitTemperature
+      ? {}
+      : { temperature: 0.2 };
 
   const body: Record<string, unknown> = {
     systemInstruction: {
@@ -358,6 +401,9 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
         })),
       },
     ];
+    if (input.toolChoice === 'none') {
+      body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
+    }
   }
 
   const encodedModel = encodeURIComponent(input.model);
@@ -387,6 +433,8 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
       content?: {
         parts?: Array<{
           text?: string;
+          /** Resumo do raciocínio, não resposta. */
+          thought?: boolean;
           functionCall?: { name?: string; args?: Record<string, unknown> };
         }>;
       };
@@ -403,7 +451,7 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
 
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i];
-    if (typeof part.text === 'string' && part.text.trim()) {
+    if (typeof part.text === 'string' && part.text.trim() && !part.thought) {
       textParts.push(part.text.trim());
     }
     if (part.functionCall?.name) {
@@ -426,6 +474,7 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
     text: textParts.join('\n\n'),
     toolCalls,
     usage,
+    providerContent: parts.length > 0 ? parts : undefined,
   };
 }
 
@@ -438,6 +487,8 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
   for (const msg of input.messages) {
     if (msg.role === 'user') {
       messages.push({ role: 'user', content: msg.content });
+    } else if (msg.role === 'assistant' && Array.isArray(msg.providerContent)) {
+      messages.push({ role: 'assistant', content: msg.providerContent });
     } else if (msg.role === 'assistant') {
       const blocks: Array<Record<string, unknown>> = [];
       if (msg.content) {
@@ -472,7 +523,7 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
   const activeEffort = resolveActiveEffort(input.effort);
   const body: Record<string, unknown> = {
     model: input.model,
-    max_tokens: activeEffort ? ANTHROPIC_MAX_TOKENS_BY_EFFORT[activeEffort] : 2048,
+    max_tokens: activeEffort ? ANTHROPIC_MAX_TOKENS_BY_EFFORT[activeEffort] : 8192,
     system: input.systemPrompt,
     messages,
   };
@@ -480,7 +531,7 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
   if (activeEffort) {
     // Claude 4.7+/5.x rejeita temperature != 1 quando thinking/effort está ativo.
     body.output_config = { effort: activeEffort };
-  } else {
+  } else if (!input.omitTemperature) {
     body.temperature = 0.2;
   }
 
@@ -490,6 +541,7 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
       description: t.description,
       input_schema: t.parameters,
     }));
+    if (input.toolChoice === 'none') body.tool_choice = { type: 'none' };
   }
 
   const response = await fetchWithTimeout(
@@ -549,10 +601,36 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
     text: textParts.join('\n\n'),
     toolCalls,
     usage,
+    providerContent: data.content?.length ? data.content : undefined,
   };
 }
 
+/** Ajustes que cada modelo já recusou neste processo, para não errar de novo a cada rodada. */
+const rejectedSettings = new Map<string, Set<'temperature' | 'effort'>>();
+
+/**
+ * Chama o provedor. Cada geração de modelos aceita ajustes diferentes, e não há catálogo
+ * que diga quais: quando um é recusado, repete sem ele e guarda a lição.
+ */
 export async function callAiProvider(input: ProviderCallInput): Promise<ProviderTurnResult> {
+  const key = `${input.provider}:${input.model}`;
+  for (;;) {
+    const rejected = rejectedSettings.get(key);
+    try {
+      return await callProviderOnce({
+        ...input,
+        effort: rejected?.has('effort') ? 'auto' : input.effort,
+        omitTemperature: input.omitTemperature || rejected?.has('temperature'),
+      });
+    } catch (error) {
+      const reason = error instanceof AiProviderError ? error.reason : undefined;
+      if ((reason !== 'temperature' && reason !== 'effort') || rejected?.has(reason)) throw error;
+      rejectedSettings.set(key, new Set([...(rejected ?? []), reason]));
+    }
+  }
+}
+
+async function callProviderOnce(input: ProviderCallInput): Promise<ProviderTurnResult> {
   switch (input.provider) {
     case 'openai':
       return callOpenAiCompatible(input, {
