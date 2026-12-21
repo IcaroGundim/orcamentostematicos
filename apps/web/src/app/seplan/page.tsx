@@ -98,8 +98,8 @@ import { homeRouteForRole } from '@/lib/roles';
 import { exerciseQuery, useExercise } from '@/lib/use-exercise';
 import { assessQddFreshness } from '@/lib/qdd-freshness';
 import { ExerciseSelect } from '@/components/domain/exercise-select';
-import { BudgetAssistantWidget } from '@/components/domain/budget-assistant-widget';
-import { BudgetAssistantSettingsDialog } from '@/components/domain/budget-assistant-settings-dialog';
+import { BudgetAssistant } from '@/components/domain/assistant/budget-assistant';
+import { requestOpenAssistantSettings } from '@/lib/ai-assistant/client-config';
 import {
   buildVerifiedDeliveryExecutedMap,
   isWeightingFactorLocked,
@@ -486,7 +486,6 @@ function SeplanPageContent() {
   const [deletingImportId, setDeletingImportId] = useState('');
   const [isRemovingAssignment, setIsRemovingAssignment] = useState(false);
   const [removePopoverOpen, setRemovePopoverOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [assignmentIdsPendingRemoval, setAssignmentIdsPendingRemoval] = useState<string[]>([]);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [selectedPeriodType, setSelectedPeriodType] = useState<QddPeriodType>('ACUMULADO_ANUAL');
@@ -1702,7 +1701,7 @@ function SeplanPageContent() {
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <SidebarMenuButton tooltip="Configurações" onClick={() => setSettingsOpen(true)}>
+              <SidebarMenuButton tooltip="Configurações" onClick={requestOpenAssistantSettings}>
                 <SettingsIcon />
                 <span>Configurações</span>
               </SidebarMenuButton>
@@ -3124,8 +3123,7 @@ function SeplanPageContent() {
           ) : null}
         </div>
       </SidebarInset>
-      <BudgetAssistantWidget year={loadedYear ?? year} />
-      <BudgetAssistantSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <BudgetAssistant year={loadedYear ?? year} />
     </SidebarProvider>
   );
 }

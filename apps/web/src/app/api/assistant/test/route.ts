@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { providerErrorResponse } from '@/lib/ai-assistant/provider-response';
 import { AiProviderError, callAiProvider } from '@/lib/ai-assistant/providers';
 import { AI_PROVIDERS, type AssistantToolDefinition } from '@/lib/ai-assistant/types';
 import { badRequest, getAuthUser, ok, requireRoles } from '@/lib/auth-server';
@@ -71,10 +72,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     if (error instanceof AiProviderError) {
-      return NextResponse.json(
-        { message: error.message, error: 'AiProviderError', statusCode: error.status },
-        { status: error.status },
-      );
+      return providerErrorResponse(error);
     }
     return NextResponse.json(
       {

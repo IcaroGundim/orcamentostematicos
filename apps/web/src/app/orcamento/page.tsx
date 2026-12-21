@@ -39,8 +39,8 @@ import {
   readableLabel,
 } from '@/components/domain/execution-visuals';
 import { ExerciseSelect } from '@/components/domain/exercise-select';
-import { BudgetAssistantWidget } from '@/components/domain/budget-assistant-widget';
-import { BudgetAssistantSettingsDialog } from '@/components/domain/budget-assistant-settings-dialog';
+import { BudgetAssistant } from '@/components/domain/assistant/budget-assistant';
+import { requestOpenAssistantSettings } from '@/lib/ai-assistant/client-config';
 import { homeRouteForRole } from '@/lib/roles';
 import { OverviewScheduledActionsPanel } from '@/components/domain/overview-scheduled-actions-panel';
 import { SearchableCombobox } from '@/components/domain/searchable-combobox';
@@ -427,7 +427,6 @@ function OrcamentoPageContent() {
   const [metadata, setMetadata] = useState<Metadata | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [view, setView] = useState<ViewId>('geral');
   const [contentView, setContentView] = useState<ContentView>('actions');
   const [payroll, setPayroll] = useState<PayrollDto | null>(null);
@@ -1278,7 +1277,7 @@ function OrcamentoPageContent() {
                 variant="ghost"
                 size="icon"
                 className="rounded-none text-marca-contraste shadow-none hover:bg-marca-hover hover:text-marca-contraste"
-                onClick={() => setSettingsOpen(true)}
+                onClick={requestOpenAssistantSettings}
                 title="Configurações"
                 aria-label="Configurações"
               >
@@ -1574,10 +1573,7 @@ function OrcamentoPageContent() {
         )}
       </main>
       {isSeplan ? (
-        <>
-          <BudgetAssistantWidget year={isLoading ? (year ?? loadedYear) : (loadedYear ?? year)} />
-          <BudgetAssistantSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-        </>
+        <BudgetAssistant year={isLoading ? (year ?? loadedYear) : (loadedYear ?? year)} />
       ) : null}
     </div>
   );

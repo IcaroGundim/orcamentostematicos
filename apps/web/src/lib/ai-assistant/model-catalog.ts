@@ -76,15 +76,18 @@ export function parseOpenRouterCatalog(payload: Raw): Parsed {
     const name = text(item.name) || id;
     const vendorEnd = name.indexOf(': ');
     const expiresAt = text(item.expiration_date);
+    const hasVendor = vendorEnd > 0 && vendorEnd < 28;
     groups.get(group)!.push({
       id,
       label:
         id === FREE_ROUTER_ID
           ? 'Gratuito automático'
-          : vendorEnd > 0 && vendorEnd < 28 && group !== OTHER_GROUP
-            ? name.slice(vendorEnd + 2).trim()
-            : name,
+          : (hasVendor ? name.slice(vendorEnd + 2) : name).replace(/\s*\(free\)$/i, ' (gratuito)').trim(),
       group,
+      ...(hasVendor ? { vendor: name.slice(0, vendorEnd) } : {}),
+      ...(Number.isFinite(prompt) && Number.isFinite(completion)
+        ? { price: { input: prompt * 1e6, output: completion * 1e6 } }
+        : {}),
       supportsReasoning: parameters.includes('reasoning'),
       ...(typeof item.created === 'number' ? { created: item.created } : {}),
       ...(id.endsWith(':free') || (prompt === 0 && completion === 0) ? { free: true } : {}),

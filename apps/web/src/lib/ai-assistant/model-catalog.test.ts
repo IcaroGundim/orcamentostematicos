@@ -45,6 +45,11 @@ describe('catálogos', () => {
     expect(models.map((model) => model.id)).not.toContain('openrouter/auto');
     expect(ids).toContain('openrouter/auto');
     expect(models.find((model) => model.id === 'meta/muse-old')?.expiresAt).toBe('2027-01-12');
+    // Preço por milhão de tokens; o catálogo informa por token.
+    expect(models.find((model) => model.id === 'meta/muse-ember-1.1')).toMatchObject({
+      vendor: 'Fornecedor',
+      price: { input: 1000, output: 2000 },
+    });
   });
 
   it('demais provedores: descarta o que não serve ao chat', () => {

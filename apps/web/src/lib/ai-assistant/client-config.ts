@@ -12,10 +12,10 @@ const OPEN_SETTINGS_EVENT = 'otac-ai-assistant-open-settings';
 export type ChatFontSize = 'sm' | 'md' | 'lg';
 export type ChatFontFamily = 'default' | 'system' | 'serif' | 'mono';
 
-export const CHAT_FONT_SIZE_OPTIONS: Array<{ id: ChatFontSize; label: string; textClass: string; tableClass: string }> = [
-  { id: 'sm', label: 'Pequeno', textClass: 'text-[12px] leading-[1.5]', tableClass: 'text-[11px]' },
-  { id: 'md', label: 'Médio', textClass: 'text-[13.5px] leading-[1.55]', tableClass: 'text-[12px]' },
-  { id: 'lg', label: 'Grande', textClass: 'text-[15px] leading-[1.6]', tableClass: 'text-[13px]' },
+export const CHAT_FONT_SIZE_OPTIONS: Array<{ id: ChatFontSize; label: string; zoom: number }> = [
+  { id: 'sm', label: 'Pequeno', zoom: 0.92 },
+  { id: 'md', label: 'Médio', zoom: 1 },
+  { id: 'lg', label: 'Grande', zoom: 1.12 },
 ];
 
 export const CHAT_FONT_FAMILY_OPTIONS: Array<{ id: ChatFontFamily; label: string; css: string }> = [
@@ -127,6 +127,25 @@ export function loadAssistantConfig(): AssistantClientConfig {
   } catch {
     return defaults;
   }
+}
+
+/**
+ * Guarda (ou remove, com texto vazio) a chave de um provedor. A primeira chave salva já
+ * passa a responder. Remover a que está em uso **não** passa para outro provedor: ele
+ * pode ser pago, e essa escolha é da pessoa.
+ */
+export function withApiKey(config: AssistantClientConfig, provider: AiProviderId, key: string): AssistantClientConfig {
+  const value = key.trim();
+  return {
+    ...config,
+    activeProvider: value && !hasActiveApiKey(config) ? provider : config.activeProvider,
+    apiKeys: { ...config.apiKeys, [provider]: value },
+  };
+}
+
+/** Põe um modelo em uso, com o provedor dele. */
+export function withModel(config: AssistantClientConfig, provider: AiProviderId, model: string): AssistantClientConfig {
+  return { ...config, activeProvider: provider, models: { ...config.models, [provider]: model } };
 }
 
 export function saveAssistantConfig(config: AssistantClientConfig): void {

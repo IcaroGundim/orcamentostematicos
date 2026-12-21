@@ -8,6 +8,7 @@ import {
 import { runAssistantHarness } from '@/lib/ai-assistant/harness';
 import { loadModelCatalog } from '@/lib/ai-assistant/model-catalog';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
+import { providerErrorResponse } from '@/lib/ai-assistant/provider-response';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
 import { AI_PROVIDERS, type AssistantChatResponse } from '@/lib/ai-assistant/types';
 import { badRequest, getAuthUser, ok, requireRoles } from '@/lib/auth-server';
@@ -76,7 +77,10 @@ export async function POST(req: NextRequest) {
   const replacements = catalog.live ? replacementsFor(requested, catalog.models).map((option) => option.id) : [];
   const retired = catalog.live && !isListed(requested, catalog.ids) && replacements.length > 0;
   const [model, ...fallbackModels] = retired ? replacements : [requested, ...replacements];
-  const nameOf = (id: string) => catalog.models.find((option) => option.id === id)?.label ?? id;
+  // Quem saiu do catálogo só tem nome na lista do código.
+  const optionOf = (id: string) =>
+    [...catalog.models, ...AI_PROVIDERS[provider].models].find((option) => option.id === id);
+  const nameOf = (id: string) => optionOf(id)?.label ?? id;
 
   try {
     const result = await runAssistantHarness({
@@ -97,11 +101,15 @@ export async function POST(req: NextRequest) {
       usage: result.usage,
       provider,
       model: result.model,
+      modelLabel: nameOf(result.model),
       ...(result.model !== requested
         ? {
-            modelNotice: `Respondido por ${nameOf(result.model)}: ${nameOf(requested)} ${
-              !retired && result.switchedBecause === 'busy' ? 'está lotado agora' : 'não está mais disponível'
-            }.`,
+            modelSwitch: {
+              from: nameOf(requested),
+              to: nameOf(result.model),
+              reason: !retired && result.switchedBecause === 'busy' ? ('busy' as const) : ('retired' as const),
+              free: optionOf(result.model)?.free === true,
+            },
           }
         : {}),
       year: defaultYear,
@@ -110,10 +118,7 @@ export async function POST(req: NextRequest) {
     return ok(payload);
   } catch (error) {
     if (error instanceof AiProviderError) {
-      return NextResponse.json(
-        { message: error.message, error: 'AiProviderError', statusCode: error.status },
-        { status: error.status },
-      );
+      return providerErrorResponse(error);
     }
     console.error('[assistant/chat] Erro inesperado ao executar harness:', error instanceof Error ? error.message : 'erro');
     return NextResponse.json(

@@ -107,23 +107,6 @@ textarea {
   font: inherit;
 }
 
-/* ASSISTENTE (chat e suas configurações): paleta própria, azul-tinta com âmbar, para
-   a conversa não se confundir com o verde do cromo. É classe de escopo porque o chat e
-   o diálogo são portados para o <body>. Contraste sobre branco: --as-texto 16:1,
-   --as-suave 6:1, --as-acento 5,9:1, --as-erro 7:1; --as-realce sobre --as-tinta 8:1. */
-.assistente {
-  --as-tinta: #14263b;
-  --as-tinta-hover: #21405f;
-  --as-realce: #f2b632;
-  --as-acento: #1f66a8;
-  --as-texto: #16202b;
-  --as-suave: #566475;
-  --as-linha: #d3dce6;
-  --as-fundo: #f3f6fa;
-  --as-selecao: #e1ecf7;
-  --as-erro: #a52a2a;
-}
-
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: var(--font-sans);

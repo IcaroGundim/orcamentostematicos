@@ -1,21 +1,23 @@
-/** Escala do trilho de esforço (pura): posição ↔ nível, teclado e cor de cada nível. */
+/** Escala do esforço (pura): posição ↔ nível, teclado e ritmo das partículas da pílula. */
 
 import { AI_EFFORT_OPTIONS, type AiReasoningEffort } from './types';
 
 export const EFFORT_LAST_INDEX = AI_EFFORT_OPTIONS.length - 1;
 
-/**
- * A cor esquenta com o custo e a demora. Ela só preenche o trilho; o nome do nível
- * vem sempre escrito, então ninguém depende da cor para ler. Todas passam de 3:1 no branco.
- */
-export const EFFORT_COLORS: Record<AiReasoningEffort, string> = {
-  auto: '#6f7c8a',
-  low: '#2f7fb5',
-  medium: '#1f8f86',
-  high: '#b98208',
-  xhigh: '#cf5a13',
-  max: '#bf3434',
-};
+/** Velocidade das partículas (px/s): dobra a cada nível, de quase paradas a uma disparada. */
+export function particleSpeed(fraction: number): number {
+  return 9 * 38 ** fraction;
+}
+
+/** Parte das partículas que aparece. */
+export function particleShare(fraction: number): number {
+  return 0.3 + 0.7 * fraction;
+}
+
+/** Quanto de roxo (0–1): a pílula é azul e só muda na chegada ao último nível. */
+export function purpleShare(fraction: number): number {
+  return Math.min(1, Math.max(0, fraction * EFFORT_LAST_INDEX - (EFFORT_LAST_INDEX - 1)));
+}
 
 export function effortIndex(effort: AiReasoningEffort): number {
   return Math.max(0, AI_EFFORT_OPTIONS.findIndex((option) => option.id === effort));

@@ -48,6 +48,10 @@ export interface AiModelOption {
   id: string;
   label: string;
   group?: string;
+  /** Quem faz o modelo, quando o provedor revende vários. */
+  vendor?: string;
+  /** Dólares por milhão de tokens lidos e escritos, quando o catálogo informa. */
+  price?: { input: number; output: number };
   supportsReasoning?: boolean;
   /** Sem custo por uso no OpenRouter. */
   free?: boolean;
@@ -137,7 +141,7 @@ export const OPENROUTER_FALLBACK_MODELS: AiModelOption[] = [
   { id: 'thinkingmachines/inkling', label: 'Inkling', group: 'Inkling (Thinking Machines)' },
 
   // Muse (Meta)
-  { id: 'meta/muse-ember-1.1:free', label: 'Muse Ember 1.1 (free)', group: 'Muse (Meta)' },
+  { id: 'meta/muse-ember-1.1:free', label: 'Muse Ember 1.1 (gratuito)', group: 'Muse (Meta)' },
   { id: 'meta/muse-ember', label: 'Muse Ember', group: 'Muse (Meta)' },
   { id: 'meta/muse-wonder', label: 'Muse Wonder', group: 'Muse (Meta)' },
   { id: 'meta/muse-spark-1.3', label: 'Muse Spark 1.3', group: 'Muse (Meta)' },
@@ -216,10 +220,10 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
 };
 
 export const AI_PROVIDER_LIST: AiProviderMeta[] = [
+  AI_PROVIDERS.openrouter,
+  AI_PROVIDERS.anthropic,
   AI_PROVIDERS.openai,
   AI_PROVIDERS.gemini,
-  AI_PROVIDERS.anthropic,
-  AI_PROVIDERS.openrouter,
 ];
 
 export interface ChatTurnMessage {
@@ -241,6 +245,15 @@ export interface AssistantUsage {
   outputTokens: number;
 }
 
+export interface ModelSwitch {
+  /** Nomes dos modelos, para a tela. */
+  from: string;
+  to: string;
+  reason: 'retired' | 'busy';
+  /** Quem assumiu também não tem custo. */
+  free: boolean;
+}
+
 export interface AssistantChatResponse {
   reply: string;
   toolTrace: ToolTraceItem[];
@@ -248,8 +261,9 @@ export interface AssistantChatResponse {
   provider: AiProviderId;
   /** Modelo que respondeu; difere do pedido quando houve troca. */
   model: string;
-  /** Explica a troca de modelo, quando houve. */
-  modelNotice?: string;
+  modelLabel: string;
+  /** Troca automática: o modelo pedido não pôde responder. */
+  modelSwitch?: ModelSwitch;
   year: number | null;
   effort?: AiReasoningEffort;
 }
