@@ -99,6 +99,50 @@ function BiDashboardLinks({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
+const PROJECT_DEPARTMENT = 'Departamento de Estudos e Planejamento Orçamentário';
+const PROJECT_COORDINATOR = 'Denyscley Oliveira Bandeira';
+const PROJECT_TEAM = [
+  { name: 'Ícaro Lebre Gundim', role: 'Economista' },
+  { name: 'Luísa Nascimento Ribeiro', role: 'Economista' },
+  { name: 'Roseneide Mendonça de Sena Caldera', role: 'Especialista Executiva – Administração' },
+  { name: 'Vinicius Carneiro de Farias', role: 'Economista' },
+] as const;
+
+function ProjectCredits({ mobile = false }: { mobile?: boolean }) {
+  const secondaryText = mobile ? 'text-muted-foreground' : 'text-primary-foreground/70';
+
+  return (
+    <section
+      aria-label="Responsáveis pelo projeto"
+      className={mobile
+        ? 'w-full max-w-sm border-t border-border pt-6 lg:hidden'
+        : 'border-t border-primary-foreground/30 pt-6'}
+    >
+      <h2 className="text-sm font-semibold">{PROJECT_DEPARTMENT}</h2>
+      <div className={mobile
+        ? 'mt-4 grid gap-4 text-sm'
+        : 'mt-4 grid gap-x-12 gap-y-4 text-sm xl:grid-cols-[auto_1fr]'}
+      >
+        <div>
+          <h3 className={`text-xs ${secondaryText}`}>Coordenação</h3>
+          <p className="mt-1.5 font-medium">{PROJECT_COORDINATOR}</p>
+        </div>
+        <div>
+          <h3 className={`text-xs ${secondaryText}`}>Equipe Técnica</h3>
+          <ul className={mobile ? 'mt-1.5 grid gap-2.5' : 'mt-1.5 grid grid-cols-2 gap-x-8 gap-y-2.5'}>
+            {PROJECT_TEAM.map((member) => (
+              <li key={member.name}>
+                <p className="font-medium">{member.name}</p>
+                <p className={`text-xs ${secondaryText}`}>{member.role}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 type View = 'login' | 'forgot' | 'reset';
 
 const loginSchema = z.object({
@@ -553,7 +597,7 @@ export default function LoginPage() {
     <main className="marca-anterior min-h-screen bg-background">
       <section className="grid min-h-screen w-full lg:grid-cols-[1fr_480px]">
 
-        <div className="relative hidden flex-col justify-between overflow-hidden bg-primary p-10 text-primary-foreground lg:flex">
+        <div className="relative hidden flex-col justify-between gap-10 overflow-hidden bg-primary p-10 text-primary-foreground lg:flex">
           <div>
             <Image
               src="/logo.svg"
@@ -584,9 +628,12 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <p className="text-xs text-primary-foreground/35">
-            © {new Date().getFullYear()} Governo do Estado do Acre
-          </p>
+          <div className="flex flex-col gap-6">
+            <ProjectCredits />
+            <p className="text-xs text-primary-foreground/35">
+              © {new Date().getFullYear()} Governo do Estado do Acre
+            </p>
+          </div>
         </div>
 
         <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-muted/20 px-6 py-10 sm:gap-8 sm:px-8 sm:py-12">
@@ -627,6 +674,8 @@ export default function LoginPage() {
             </div>
             <BiDashboardLinks mobile />
           </section>
+
+          <ProjectCredits mobile />
         </div>
 
       </section>
