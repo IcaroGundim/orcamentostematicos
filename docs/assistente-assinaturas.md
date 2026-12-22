@@ -94,6 +94,8 @@ Deixe `antigravity-cli` fora da lista até passar por duas provas na VPS, com um
 
 - O motivo técnico sai no registro do servidor, com `[agentes]` no começo.
 - "O programa deste agente ainda não foi instalado": o usuário do serviço não encontra o executável.
+- Ao instalar ou atualizar o Codex, rode `node scripts/prova-codex.mjs` em `apps/web`, sem precisar de conta. Só libere se
+  o fim disser "só as consultas".
 - Ao atualizar um programa, repita a conferência acima. As restrições dependem das opções dele; as do
   Codex e do Claude foram conferidas em 21/12/2026 (0.171.0 e 2.1.354).
 
