@@ -1,6 +1,7 @@
 /** O que cada consulta procura, em português, para quem acompanha o assistente (puro). */
 
 import { CHART_KIND_LABELS } from './chart-spec';
+import { SEGMENTS } from './payroll-options';
 import { PROCUREMENT_SITUATION_LABELS, PROCUREMENT_TYPE_META } from '@/lib/procurement';
 import { REVENUE_CATEGORIES } from '@/lib/revenue';
 
@@ -28,6 +29,24 @@ const GROUPS: Record<string, string> = {
   ORGANIZATION: 'por órgão',
   CAREER: 'por carreira',
   ORGANIZATION_CONTRACT: 'por órgão e tipo de contrato',
+  month: 'por mês',
+  workplace: 'por lotação',
+  contractType: 'por tipo de contrato',
+  career: 'por carreira',
+  position: 'por cargo',
+  payrollType: 'por tipo de folha',
+  payItem: 'por verba',
+  payItemGroup: 'por tipo de verba',
+  branch: 'por órgão',
+  staff: 'por quadro',
+  segment: 'por grupo de segurados',
+};
+
+const PAYROLL_SITUATION_LABELS: Record<string, string> = {
+  ATIVO: 'ativos',
+  INATIVO: 'aposentados',
+  PENSIONISTA: 'pensionistas',
+  'EXONERADO/RESCISO': 'desligados no mês',
 };
 
 const reais = (value: string) => {
@@ -63,7 +82,7 @@ const PARTS: Array<[key: string, describe: (value: string, args: Record<string, 
     (value, args) => (args.month ? null : args.compareYear ? `${value} contra ${String(args.compareYear)}` : value),
   ],
   ['compareYear', (value, args) => (args.year ? null : `contra ${value}`)],
-  ['history', on('todos os anos')],
+  ['history', on('série completa')],
   ['organization', (value) => `órgão ${value}`],
   ['unit', (value) => `unidade ${value}`],
   ['source', (value) => `fonte ${value}`],
@@ -75,13 +94,27 @@ const PARTS: Array<[key: string, describe: (value: string, args: Record<string, 
   ['amendmentsOnly', on('só emendas')],
   ['status', lookup({ RASCUNHO: 'em rascunho', ENVIADO: 'enviadas', DEVOLVIDO: 'devolvidas', APROVADO: 'aprovadas' })],
   ['municipality', (value) => `em ${value}`],
-  ['situation', (value) => PROCUREMENT_SITUATION_LABELS[value as keyof typeof PROCUREMENT_SITUATION_LABELS] ?? null],
+  [
+    'situation',
+    (value) => PROCUREMENT_SITUATION_LABELS[value as keyof typeof PROCUREMENT_SITUATION_LABELS] ?? PAYROLL_SITUATION_LABELS[value] ?? null,
+  ],
+  ['branch', (value) => value],
+  ['staff', (value) => `quadro ${value}`],
+  ['workplace', (value) => `lotação ${value}`],
+  ['career', (value) => `carreira ${value}`],
+  ['position', (value) => `cargo ${value}`],
+  ['contractType', (value) => `contrato ${value.toLowerCase()}`],
+  ['payrollType', (value) => `folha ${value.toLowerCase()}`],
+  ['payItem', (value) => `verba ${value}`],
+  ['segment', lookup(SEGMENTS)],
+  ['sumMonths', on('soma dos meses')],
   ['onlyActive', on('só com contrato vigente')],
   ['expiringInDays', (value) => `vencem em até ${value} dias`],
   ['minValue', (value) => (reais(value) ? `a partir de ${reais(value)}` : null)],
   ['maxValue', (value) => (reais(value) ? `até ${reais(value)}` : null)],
   ['focus', lookup({ increases: 'acréscimos', reductions: 'reduções', net: 'saldo' })],
   ['groupBy', lookup(GROUPS)],
+  ['thenBy', lookup(GROUPS)],
   ['dimension', lookup(GROUPS)],
 ];
 

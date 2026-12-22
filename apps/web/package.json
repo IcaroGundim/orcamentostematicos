@@ -22,6 +22,7 @@
     "geo:acre": "npx --yes mapshaper@0.7.45 ../../shapefile/AC_Municipios_2025.shp -simplify 8% keep-shapes -filter-fields CD_MUN,NM_MUN -o force format=geojson precision=0.00001 public/maps/acre-municipalities-2025.geojson"
   },
   "dependencies": {
+    "@duckdb/node-api": "^2.0.1-r.2",
     "@hookform/resolvers": "latest",
     "@neondatabase/serverless": "^1.1.0",
     "@prisma/adapter-neon": "^7.8.0",

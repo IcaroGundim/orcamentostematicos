@@ -386,3 +386,17 @@ Um item **por folha do mês** do vínculo. Campos [portal 22/09/2026]:
 | `apps/web/src/lib/execution-monitor.ts` | folha centralizada e custo de pessoal do QDD |
 | `apps/web/src/components/domain/payroll-panel.tsx` | aba "Folha de pagamento" |
 | `docs/design-orcamento.md` §6.6 e §8 | contrato da folha dentro do painel |
+
+## Folha detalhada no assistente (desde 2026-12-22)
+
+O assistente consulta a base do projeto `folha-acre`, que roda na mesma VPS. Nada é copiado para este
+repositório nem para o banco: `src/lib/ai-assistant/payroll-store.ts` lê com DuckDB os arquivos da
+versão publicada, em `~/folha-acre-deploy/current/app/dist/data`. **Publicou um mês novo no folha-acre,
+ele já vale no assistente.** Noutra máquina, aponte `PAYROLL_DATA_DIR` para a pasta `app/public/data`.
+
+- Consultas: `get_payroll`, `get_payroll_movement`, `get_pensions` e `get_powers_payroll`.
+- Só saem somas. Nome nunca é lido, e grupo com menos de 5 pessoas vem sem valor (a mesma regra da
+  página pública do folha-acre), porque a resposta passa por um provedor de IA externo.
+- Carreira, cargo e tipo de verba repetem `views_classificacao.sql` do folha-acre: mudou lá, mude aqui.
+- Sem a pasta, ou para um mês que ela ainda não tem, `get_payroll` usa o resumo do banco
+  (`PayrollSnapshot`).

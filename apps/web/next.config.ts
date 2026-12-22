@@ -2,7 +2,7 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  serverExternalPackages: ['@prisma/client', 'prisma', 'pg', '@prisma/adapter-pg'],
+  serverExternalPackages: ['@prisma/client', 'prisma', 'pg', '@prisma/adapter-pg', '@duckdb/node-api'],
   experimental: {
     optimizePackageImports: ['recharts'],
     // Desligado: com o cache em disco do Turbopack no build (padrão desde o Next

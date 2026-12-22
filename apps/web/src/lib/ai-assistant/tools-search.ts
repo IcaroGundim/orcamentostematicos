@@ -18,6 +18,8 @@ import {
 } from './execution-query';
 import type { ToolExecutionOutput } from './harness';
 import { prepareSearchText, searchItems, type NamedEntity } from './text-search';
+import { MIN_PEOPLE, payrollFiles } from './payroll-store';
+import { searchPayroll } from './tools-payroll';
 import { clip, plural, textArg, yearArg, type Args } from './tool-args';
 import { presentProcurement, presentSupplier, procurementSearchText, searchSuppliers } from './tools-procurement';
 import { deliverySearchText } from './tools-thematic';
@@ -25,6 +27,7 @@ import { deliverySearchText } from './tools-thematic';
 const day = (date: Date | null | undefined) => date?.toISOString().slice(0, 10) ?? null;
 
 export async function getDataCoverage(source: AssistantDataSource): Promise<ToolExecutionOutput> {
+  const detailedPayroll = await payrollFiles();
   const { exercises, currentYear, imports, revenue, payroll, procurement, deliveries } = await source.coverage();
   const importByYear = new Map(imports.map((item) => [item.year, item]));
   return {
@@ -60,8 +63,9 @@ export async function getDataCoverage(source: AssistantDataSource): Promise<Tool
         })),
       },
       payroll: {
-        content: 'Folha do Portal da Transparência, só agregados.',
-        months: payroll.map((item) => ({ year: item.year, month: item.month, headcount: item.headcount })),
+        content: 'Folha do Executivo no Portal da Transparência, só agregados.',
+        detailedMonths: detailedPayroll?.months ?? [],
+        summaryMonths: payroll.map((item) => ({ year: item.year, month: item.month, headcount: item.headcount })),
       },
       procurement: {
         content: 'Licitações, contratos e fornecedores publicados no TCE-AC.',
@@ -220,6 +224,7 @@ const DOMAINS: Record<string, DomainSearch> = {
   },
 
   async payroll(source, query) {
+    if (await payrollFiles()) return searchPayroll(query);
     const latest = (await source.payrollMonths())[0];
     if (!latest) return null;
     const groups = (await source.payroll(latest.year, latest.month))?.groups ?? [];
@@ -241,7 +246,7 @@ const DOMAINS: Record<string, DomainSearch> = {
           dimension: group.dimension,
           name: group.key,
           headcount: group.headcount,
-          gross: round2(group.grossTotal),
+          ...(group.headcount >= MIN_PEOPLE ? { gross: round2(group.grossTotal) } : {}),
         })),
     };
   },

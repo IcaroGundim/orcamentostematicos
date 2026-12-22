@@ -1,4 +1,4 @@
-/** Consultas do assistente sobre receita, duodécimo dos Poderes e folha de pagamento. */
+/** Consultas do assistente sobre receita e duodécimo dos Poderes. */
 
 import { DUODECIMO_ORGANIZATION_CODES, DUODECIMO_RULES, summarizeDuodecimo } from '@/lib/duodecimo';
 import { treasuryAppropriationByOrganization } from '@/lib/execution-monitor';
@@ -6,8 +6,7 @@ import { REVENUE_CATEGORIES, compareSamePeriod, type RevenueDto } from '@/lib/re
 import type { AssistantDataSource } from './data-sources';
 import { FilterError, pct, round2 } from './execution-query';
 import type { ToolExecutionOutput } from './harness';
-import { prepareSearchText, searchItems } from './text-search';
-import { choiceArg, flagArg, limitArg, numberArg, plural, textArg, yearArg, type Args } from './tool-args';
+import { choiceArg, flagArg, plural, yearArg, type Args } from './tool-args';
 
 const roundOrNull = (value: number | null) => (value === null ? null : round2(value));
 const realizedPct = (net: number, forecast: number) => (forecast > 0 ? pct(net, forecast) : null);
@@ -191,73 +190,3 @@ export async function getPowersTransfer(source: AssistantDataSource, args: Args)
   };
 }
 
-interface PayrollTotals {
-  headcount: number;
-  grossTotal: number;
-  deductionsTotal: number;
-  netTotal: number;
-}
-
-const presentPayroll = (item: PayrollTotals) => ({
-  headcount: item.headcount,
-  gross: round2(item.grossTotal),
-  deductions: round2(item.deductionsTotal),
-  net: round2(item.netTotal),
-  averageGross: item.headcount > 0 ? round2(item.grossTotal / item.headcount) : null,
-});
-
-export async function getPayroll(source: AssistantDataSource, args: Args): Promise<ToolExecutionOutput> {
-  const months = await source.payrollMonths();
-  if (months.length === 0) throw new FilterError('Nenhuma folha de pagamento foi coletada até agora.');
-  const year = yearArg(args);
-  const month = numberArg(args, 'month');
-  const chosen = months.find(
-    (item) => (year === undefined || item.year === year) && (month === undefined || item.month === month),
-  );
-  const availableMonths = months.map((item) => `${String(item.month).padStart(2, '0')}/${item.year}`);
-  const snapshot = chosen && (await source.payroll(chosen.year, chosen.month));
-  if (!snapshot) {
-    throw new FilterError(`Não há folha coletada para esse período. Meses disponíveis: ${availableMonths.join(', ')}.`);
-  }
-
-  const dimension =
-    choiceArg(args, 'dimension', ['CONTRACT_TYPE', 'ORGANIZATION', 'CAREER', 'ORGANIZATION_CONTRACT'] as const) ??
-    'CONTRACT_TYPE';
-  const search = textArg(args, 'search');
-  const groups = snapshot.groups.filter((group) => group.dimension === dimension);
-  const matched = search
-    ? searchItems(groups, search, (group) => prepareSearchText(`${group.key} ${group.secondaryKey ?? ''}`), {
-        allowPartial: false,
-      }).items
-    : [...groups];
-  matched.sort((a, b) => b.grossTotal - a.grossTotal);
-  const matchedTotals = matched.reduce<PayrollTotals>(
-    (total, item) => ({
-      headcount: total.headcount + item.headcount,
-      grossTotal: total.grossTotal + item.grossTotal,
-      deductionsTotal: total.deductionsTotal + item.deductionsTotal,
-      netTotal: total.netTotal + item.netTotal,
-    }),
-    { headcount: 0, grossTotal: 0, deductionsTotal: 0, netTotal: 0 },
-  );
-
-  return {
-    data: {
-      reference: { year: snapshot.year, month: snapshot.month },
-      availableMonths,
-      note: 'Conta vínculos, não pessoas. Inclui aposentados e pensionistas.',
-      statewide: presentPayroll(snapshot),
-      dimension,
-      ...(search ? { search, matchedTotals: presentPayroll(matchedTotals) } : {}),
-      totalGroups: matched.length,
-      groups: matched.slice(0, limitArg(args, 20, 60)).map((group) => ({
-        name: group.key,
-        ...(group.secondaryKey
-          ? { [dimension === 'CAREER' ? 'situation' : 'contractType']: group.secondaryKey }
-          : {}),
-        ...presentPayroll(group),
-      })),
-    },
-    summary: `Folha de ${snapshot.month}/${snapshot.year}: ${plural(matched.length, 'grupo', 'grupos')}`,
-  };
-}

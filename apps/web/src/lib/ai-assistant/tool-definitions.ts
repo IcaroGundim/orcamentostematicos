@@ -10,6 +10,17 @@ import { SUPPLIER_SORTS } from '@/lib/procurement-suppliers';
 import { REVENUE_CATEGORIES } from '@/lib/revenue';
 import { CHART_TOOL } from './chart-book';
 import { CHART_KINDS, VALUE_FORMATS } from './chart-spec';
+import {
+  CONTRACT_TYPES,
+  MOVEMENT_GROUPS,
+  PAYROLL_GROUPS,
+  PAYROLL_SORTS,
+  PAYROLL_TYPES,
+  PENSION_SEGMENTS,
+  POWERS_GROUPS,
+  POWER_CODES,
+  SITUATIONS,
+} from './payroll-options';
 import { EXECUTION_DIMENSIONS, EXECUTION_SORTS } from './execution-query';
 import type { AssistantToolDefinition, JsonSchemaProperty } from './types';
 
@@ -190,18 +201,83 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     name: 'get_payroll',
     label: 'Folha de pagamento',
     description:
-      'Folha do Estado no Portal da Transparência, só agregados (sem nomes): vínculos, bruto, descontos e líquido por tipo de contrato, órgão, carreira ou órgão × contrato. Inclui aposentados e pensionistas. Para o gasto de folha no orçamento, use query_execution com o órgão.',
+      'Folha do Poder Executivo no Portal da Transparência, mês a mês, só somas (sem nomes): pessoas, vínculos, bruto, descontos, líquido, média e mediana. Filtra e agrupa por mês, órgão, lotação, situação, contrato, carreira, cargo, tipo de folha e verba (vencimento, gratificação, plantão, auxílio, desconto). Sem período, usa o mês mais recente. Para o gasto de folha no orçamento, use query_execution com o órgão.',
     parameters: {
       type: 'object',
       properties: {
-        dimension: choice(
-          ['CONTRACT_TYPE', 'ORGANIZATION', 'CAREER', 'ORGANIZATION_CONTRACT'],
-          'Recorte (padrão: CONTRACT_TYPE).',
-        ),
-        search: text(`Órgão, carreira, situação ou tipo de contrato. ${SEARCH_HINT}`),
-        year: integer('Ano da folha. Omitido: a mais recente.'),
-        month: integer('Mês da folha (1 a 12).'),
-        limit: integer('Grupos devolvidos (padrão 20, máximo 60).'),
+        groupBy: choice(PAYROLL_GROUPS, 'Recorte. "month" dá a série mensal; "payItem" é cada verba e "payItemGroup" o tipo dela.'),
+        thenBy: choice(PAYROLL_GROUPS, 'Segundo recorte, dentro do primeiro (ex.: month e organization).'),
+        year: integer('Ano. Sem month: o mês mais recente dele, ou todos com groupBy month ou sumMonths.'),
+        month: integer('Mês (1 a 12).'),
+        sumMonths: flag('Soma todos os meses do ano (ou da base) em vez de usar só o mais recente.'),
+        organization: text('Órgão por sigla ou nome (ex.: "SEE", "saúde"). O código do orçamento não vale aqui.'),
+        workplace: text(`Lotação: escola, hospital, setor. ${SEARCH_HINT}`),
+        career: text('Carreira (ex.: "magistério", "enfermagem", "militares").'),
+        position: text(`Cargo (ex.: "professor", "médico"). ${SEARCH_HINT}`),
+        situation: choice(SITUATIONS, 'Ativo, aposentado (INATIVO), pensionista ou desligado no mês.'),
+        contractType: choice(CONTRACT_TYPES, 'Tipo de contrato.'),
+        payrollType: choice(PAYROLL_TYPES, 'Tipo de folha: NORMAL é a mensal; ADIANTAMENTO e DECIMO são do 13º.'),
+        payItem: text('Verba ou desconto pelo nome (ex.: "plantão", "imposto de renda", "auxilio-saude").'),
+        sortBy: choice(PAYROLL_SORTS, 'Ordem dos grupos (padrão gross).'),
+        order: ORDER,
+        limit: integer('Grupos devolvidos (padrão 20, máximo 120).'),
+      },
+    },
+  },
+  {
+    name: 'get_payroll_movement',
+    label: 'Entradas e saídas da folha',
+    description:
+      'Vínculos que entraram e saíram da folha do Executivo de um mês para o outro, com o saldo: contratações, desligamentos e mudanças de órgão, situação ou contrato.',
+    parameters: {
+      type: 'object',
+      properties: {
+        groupBy: choice(MOVEMENT_GROUPS, 'Recorte (padrão month).'),
+        year: integer('Ano. Omitido: todos os meses.'),
+        month: integer('Mês (1 a 12).'),
+        organization: text('Órgão por sigla ou nome.'),
+        situation: choice(SITUATIONS, 'Situação.'),
+        contractType: choice(CONTRACT_TYPES, 'Tipo de contrato.'),
+        limit: integer('Grupos devolvidos (padrão 60, máximo 120).'),
+      },
+    },
+  },
+  {
+    name: 'get_pensions',
+    label: 'Previdência na folha',
+    description:
+      'Previdência dos servidores do Executivo na folha normal: aposentados, pensionistas, efetivos ativos de cada fundo, benefícios pagos, contribuição descontada, abono de permanência e novas aposentadorias do mês.',
+    parameters: {
+      type: 'object',
+      properties: {
+        year: integer('Ano.'),
+        month: integer('Mês (1 a 12).'),
+        history: flag('Todos os meses do ano (ou da base) em vez do mais recente.'),
+        segment: choice(PENSION_SEGMENTS, 'Só um grupo de segurados.'),
+        groupBy: choice(['segment', 'career'], 'Por grupo de segurados (padrão) ou por carreira.'),
+      },
+    },
+  },
+  {
+    name: 'get_powers_payroll',
+    label: 'Folha dos outros Poderes',
+    description:
+      'Folha paga pela Assembleia (ALEAC), Ministério Público (MPAC), Tribunal de Contas (TCE-AC) e Tribunal de Justiça (TJAC), só somas: pessoas, bruto, descontos, líquido, média e mediana, por quadro, cargo, lotação ou verba. O repasse do duodécimo está em get_powers_transfer.',
+    parameters: {
+      type: 'object',
+      properties: {
+        branch: choice(POWER_CODES, 'Órgão. Omitido: os quatro.'),
+        groupBy: choice(POWERS_GROUPS, 'Recorte. "staff" separa membros, servidores e inativos.'),
+        thenBy: choice(POWERS_GROUPS, 'Segundo recorte, dentro do primeiro.'),
+        year: integer('Ano.'),
+        month: integer('Mês (1 a 12). Omitido: o mais recente de cada órgão.'),
+        sumMonths: flag('Soma todos os meses do ano (ou da base).'),
+        staff: text('Quadro: membros, servidores ou inativos.'),
+        position: text('Cargo.'),
+        workplace: text('Lotação.'),
+        payItem: text('Verba pelo nome.'),
+        sortBy: choice(PAYROLL_SORTS, 'Ordem dos grupos (padrão gross).'),
+        limit: integer('Grupos devolvidos (padrão 20, máximo 120).'),
       },
     },
   },
