@@ -60,6 +60,8 @@ export interface ChartTouch {
   focus: number | null;
   onFocus: (index: number | null) => void;
   onToggle: (index: number) => void;
+  /** Largura que os botões ocupam no canto superior direito. */
+  corner?: number;
 }
 
 let canvas: CanvasRenderingContext2D | null | undefined;
@@ -630,7 +632,8 @@ export function drawChart({ spec, legend, offset }: ViewedChart, width: number, 
   let y = 0;
   const write = (key: string, value: string | undefined, size: number, line: number, max: number, style: Label) => {
     if (!value) return;
-    wrapText(value, width, size, font, max, style.weight).forEach((row, i) => {
+    const room = width - (key === 'title' || key === 'sub' ? (touch?.corner ?? 0) : 0);
+    wrapText(value, room, size, font, max, style.weight).forEach((row, i) => {
       y += line;
       nodes.push(label(`${key}${i}`, 0, y - line * 0.25, row, { size, ...style }));
     });

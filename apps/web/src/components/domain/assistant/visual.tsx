@@ -1,6 +1,7 @@
 'use client';
 
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { DownloadIcon, Table2Icon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { numericColumns } from '@/lib/ai-assistant/answer-markdown';
@@ -128,10 +129,19 @@ interface ExportSource {
   page?: () => Omit<PageChart, 'svg' | 'margin'>;
 }
 
-/** Baixar e copiar em linha, embaixo da figura: um menu solto seria cortado pela janela. */
+/** Os botões do canto da figura; as opções abrem logo abaixo deles, por cima do conteúdo. */
 function ExportBar({ source, children }: { source: ExportSource; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => {
+      if (!bar.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
   const name = fileName(source.title);
   const page = () => 
     toHtml(source.table(), source.page && { svg: svgText(source.picture()), margin: MARGIN, ...source.page() });
@@ -166,26 +176,33 @@ function ExportBar({ source, children }: { source: ExportSource; children?: Reac
         ['Markdown', () => toMarkdown(source.table())],
       ];
   return (
-    <div className={styles.visualBar}>
-      <div>
-        {children}
-        <button type="button" className={styles.link} aria-expanded={open} onClick={() => { setOpen(!open); setNote(''); }}>
-          Exportar
-        </button>
-        <span role="status">{note}</span>
-      </div>
+    <div
+      ref={bar}
+      className={styles.toolbar}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }}
+    >
+      {children}
+      <button type="button" className={styles.toolMain} aria-expanded={open} onClick={() => { setOpen(!open); setNote(''); }}>
+        <DownloadIcon aria-hidden />
+        Exportar
+      </button>
       {open && (
-        <dl className={styles.exports}>
-          <dt>Baixar</dt>
-          <dd>
+        <div className={styles.exports}>
+          <p>Baixar</p>
+          <div>
             {files.map(([text, run]) => (
               <button key={text} type="button" aria-label={`Baixar em ${text}`} onClick={run}>
                 {text}
               </button>
             ))}
-          </dd>
-          <dt>Copiar código</dt>
-          <dd>
+          </div>
+          <p>Copiar código</p>
+          <div>
             {codes.map(([text, build]) => (
               <button
                 key={text}
@@ -196,8 +213,9 @@ function ExportBar({ source, children }: { source: ExportSource; children?: Reac
                 {text}
               </button>
             ))}
-          </dd>
-        </dl>
+          </div>
+          <p role="status">{note}</p>
+        </div>
       )}
     </div>
   );
@@ -206,7 +224,7 @@ function ExportBar({ source, children }: { source: ExportSource; children?: Reac
 const MANY_ROWS = 8;
 
 /** Tabela que se ordena pelo cabeçalho e, quando é longa, se filtra. `cell` desenha as marcas do texto. */
-function LiveTable({ table, raw, cell, onOrder }: { table: TextTable; raw?: { head: string[]; rows: string[][] }; cell?: (text: string) => ReactNode; onOrder?: (order: number[], filter: string) => void }) {
+function LiveTable({ table, raw, cell, onOrder, tools }: { tools?: ReactNode; table: TextTable; raw?: { head: string[]; rows: string[][] }; cell?: (text: string) => ReactNode; onOrder?: (order: number[], filter: string) => void }) {
   const [sort, setSort] = useState<TableSort | null>(null);
   const [filter, setFilter] = useState('');
   const order = useMemo(() => tableOrder(table.rows, sort, filter), [table, sort, filter]);
@@ -227,6 +245,7 @@ function LiveTable({ table, raw, cell, onOrder }: { table: TextTable; raw?: { he
 
   return (
     <>
+      <div className={styles.tableTop}>
       {table.rows.length > MANY_ROWS && (
         <label className={styles.filter}>
           <span className={styles.srOnly}>Filtrar linhas</span>
@@ -242,6 +261,8 @@ function LiveTable({ table, raw, cell, onOrder }: { table: TextTable; raw?: { he
           <span role="status">{filter && `${order.length} de ${table.rows.length}`}</span>
         </label>
       )}
+      {tools}
+      </div>
       <div className={styles.table} tabIndex={0} role="region" aria-label="Tabela da resposta">
         <table>
           <thead>
@@ -292,8 +313,15 @@ export function TableFigure({ table, raw, cell }: { table: TextTable; raw: { hea
   };
   return (
     <div className={styles.visual}>
-      <LiveTable table={table} raw={raw} cell={cell} onOrder={(order, filter) => setShape({ order, filter })} />
-      <ExportBar source={{ title: table.title, picture: () => drawTable(shown()), csv: () => toCsv(table.head, shown().rows), table: shown }} />
+      <LiveTable
+        table={table}
+        raw={raw}
+        cell={cell}
+        onOrder={(order, filter) => setShape({ order, filter })}
+        tools={
+          <ExportBar source={{ title: table.title, picture: () => drawTable(shown()), csv: () => toCsv(table.head, shown().rows), table: shown }} />
+        }
+      />
     </div>
   );
 }
@@ -344,6 +372,9 @@ const hintSeen = () => {
     return true;
   }
 };
+
+/** Largura dos dois botões do canto, que o título do gráfico respeita. */
+const CORNER = 240;
 
 /** Menor arrasto, em pixels, que conta como escolha de um trecho e não como clique. */
 const DRAG = 8;
@@ -402,7 +433,9 @@ export function ChartFigure({ spec, onAsk }: { spec: ChartSpec; onAsk?: (questio
     if (view.hidden.includes(index)) change({ hidden: view.hidden.filter((item) => item !== index) });
     else if (canHide(viewed)) change({ hidden: [...view.hidden, index] });
   };
-  const drawing = size && drawChart(viewed, size.width, size.font, { focus, onFocus: setFocus, onToggle: toggle });
+  // Com espaço, os botões ficam ao lado do título; na janela estreita, numa linha acima dele.
+  const wide = size !== null && size.width >= 520;
+  const drawing = size && drawChart(viewed, size.width, size.font, { focus, onFocus: setFocus, onToggle: toggle, corner: wide ? CORNER : 0 });
   const hits = drawing?.hits ?? [];
   const hit = active !== null ? hits[active] : undefined;
   const written = writtenTable(viewed.spec);
@@ -507,7 +540,28 @@ export function ChartFigure({ spec, onAsk }: { spec: ChartSpec; onAsk?: (questio
   ].join(', ');
 
   return (
-    <figure className={styles.visual}>
+    <figure className={styles.visual} data-wide={wide}>
+      <ExportBar
+        source={{
+          title: spec.title,
+          picture: () => drawChart(exported, EXPORT_WIDTH, EXPORT_FONT),
+          csv: () => {
+            const { head, rows } = chartTable(viewed.spec);
+            return toCsv(head, rows);
+          },
+          table: () => written,
+          json: () => JSON.stringify(exported.spec, null, 2),
+          page: () => {
+            const { area, seek, hits: read } = drawChart(exported, EXPORT_WIDTH, EXPORT_FONT);
+            return { area, seek, hits: read.map(({ x, y, title, rows }) => ({ x, y, title, rows })) };
+          },
+        }}
+      >
+        <button type="button" className={styles.tool} aria-expanded={showData} onClick={() => setShowData(!showData)}>
+          <Table2Icon aria-hidden />
+          Ver dados
+        </button>
+      </ExportBar>
       <div ref={box} className={styles.chart}>
         {drawing && (
           <svg
@@ -609,26 +663,6 @@ export function ChartFigure({ spec, onAsk }: { spec: ChartSpec; onAsk?: (questio
         </div>
       )}
       {hint && <p className={styles.hint}>{tips}.</p>}
-      <ExportBar
-        source={{
-          title: spec.title,
-          picture: () => drawChart(exported, EXPORT_WIDTH, EXPORT_FONT),
-          csv: () => {
-            const { head, rows } = chartTable(viewed.spec);
-            return toCsv(head, rows);
-          },
-          table: () => written,
-          json: () => JSON.stringify(exported.spec, null, 2),
-          page: () => {
-            const { area, seek, hits: read } = drawChart(exported, EXPORT_WIDTH, EXPORT_FONT);
-            return { area, seek, hits: read.map(({ x, y, title, rows }) => ({ x, y, title, rows })) };
-          },
-        }}
-      >
-        <button type="button" className={styles.link} aria-expanded={showData} onClick={() => setShowData(!showData)}>
-          {showData ? 'Ocultar dados' : 'Ver dados'}
-        </button>
-      </ExportBar>
       {showData && <LiveTable table={written} />}
     </figure>
   );

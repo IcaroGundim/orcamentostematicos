@@ -143,11 +143,14 @@ function parse(input: unknown): ChartSpec {
     }
   }
 
+  // Modelo que põe o % no nome e esquece da unidade: "5,2" sairia sem o sinal.
+  const rated = valueFormat === 'numero' && series.every((item) => item.name.includes('%'));
+
   return {
     chart,
     title,
     subtitle: textOf(input.subtitle, 200),
-    valueFormat,
+    valueFormat: rated ? 'percentual' : valueFormat,
     labels,
     series,
     xLabel: textOf(input.xLabel, 80),

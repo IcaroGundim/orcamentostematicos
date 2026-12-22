@@ -30,7 +30,7 @@ export interface ViewedChart {
 }
 
 const PERIOD =
-  /^(\d{4}|\d{1,2}\/\d{2,4}|(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?([ /-].*)?|\d+[ºo°]? ?(tri|bim|sem).*)$/i;
+  /^(\d{4}|\d{1,2}\/\d{2,4}|(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?([ /-].*)?|\d+[ºo°]? ?(tri|bim|sem).*)\*?$/i;
 export const isTimeline = (labels: string[]) => labels.every((label) => PERIOD.test(label));
 
 const MAX_SLICES = 8;

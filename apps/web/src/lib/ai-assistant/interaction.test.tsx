@@ -40,6 +40,13 @@ describe('mudar o gráfico na tela', () => {
     expect(otherKinds(chart({ chart: 'stacked' }))).toEqual(['bar', 'horizontal', 'stacked']);
   });
 
+  it('ano parcial com asterisco é período, e % no nome da série vira unidade', () => {
+    const spec = chart({ chart: 'line', valueFormat: 'numero', labels: ['2024', '2025', '2026*'], series: [{ name: '% na receita', values: [4, 5, 5.2] }] });
+    expect(otherKinds(spec)).toContain('area');
+    expect(spec.valueFormat).toBe('percentual');
+    expect(chart({ valueFormat: 'numero' }).valueFormat).toBe('numero');
+  });
+
   it('ocultar "Demais" tira da planilha tudo o que ele juntava', () => {
     const labels = Array.from({ length: 12 }, (_, i) => `n${i}`);
     const pie = chart({ chart: 'pie', labels, series: [{ name: 'x', values: labels.map((_, i) => 12 - i) }] });
