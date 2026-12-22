@@ -111,10 +111,10 @@ function extractErrorMessage(bodyText: string): string {
   return bodyText.slice(0, 240);
 }
 
-function mapProviderHttpError(provider: AiProviderId, status: number, bodyText: string): AiProviderError {
+function mapProviderHttpError(provider: AiProviderId, status: number, bodyText: string, withImages: boolean): AiProviderError {
   const detail = extractErrorMessage(bodyText);
   // Antes do modelo: "No endpoints found that support image input" não se resolve trocando por outro qualquer.
-  if ([400, 404, 415, 422].includes(status) && /\bimages?\b|image_url|vision|multimodal/i.test(detail)) {
+  if (withImages && [400, 404, 415, 422].includes(status) && /\bimages?\b|image_url|\bvision\b|multimodal/i.test(detail)) {
     return new AiProviderError(provider, 400, 'Este modelo não aceitou a imagem. Escolha um modelo que leia imagens ou pergunte sem ela.');
   }
   // "Not a valid model ID", "does not exist", "no endpoints found that support tool use"…
@@ -193,7 +193,10 @@ async function requestText(
 
 async function requestJson<T>(input: ProviderCallInput, url: string, init: RequestInit): Promise<T> {
   const response = await requestText(input, url, init);
-  if (!response.ok) throw mapProviderHttpError(input.provider, response.status, response.text);
+  if (!response.ok) {
+    const withImages = input.messages.some((message) => message.role === 'user' && message.images);
+    throw mapProviderHttpError(input.provider, response.status, response.text, withImages);
+  }
   try {
     return JSON.parse(response.text) as T;
   } catch {

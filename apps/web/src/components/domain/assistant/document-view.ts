@@ -18,7 +18,8 @@ const GAP = 14;
 export async function pdfView(file: Blob, scroller: HTMLElement, firstWidth: number): Promise<DocumentView> {
   // A versão `legacy` roda também em navegador que ficou alguns anos para trás.
   const { GlobalWorkerOptions, TextLayer, getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  GlobalWorkerOptions.workerPort ??= new Worker(new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url), { type: 'module' });
+  // Um processo por documento: dividido, abrir uma versão enquanto a outra fecha dá erro.
+  GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
   const task = getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
   const pdf = await task.promise;
   const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)));

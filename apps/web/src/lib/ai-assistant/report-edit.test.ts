@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createChartBook } from './chart-book';
-import { buildBudgetSystemPrompt } from './budget-tools';
+import { buildBudgetSystemPrompt, createBudgetToolExecutor } from './budget-tools';
+import { runAssistantHarness } from './harness';
 import { applyEdits, outline, readSection } from './report-edit';
 import type { Report } from './report-format';
 import { createReportBook, type TryReport } from './report-spec';
+import type { ProviderTurnResult } from './types';
 
 vi.mock('server-only', () => ({}));
 vi.mock('./data-sources', () => ({ createDataSource: () => ({}) }));
@@ -144,6 +146,23 @@ describe('relatório aberto na conversa', () => {
     expect(report!.id).not.toBe('doc-1');
     expect(report!.changes).toBeUndefined();
     expect(report!.body).toBe(`## A\n\n${filler} Fim.`);
+  });
+
+  it('mudança recusada pode ser repetida igual depois de corrigido o que faltava', async () => {
+    const { charts, book } = setup();
+    const edit = { id: 'e', name: 'edit_report', args: { edits: [{ action: 'replace_text', find: '[[grafico:1]]', text: '[[grafico:2]]' }] } };
+    const turns: ProviderTurnResult[] = [
+      { text: '', toolCalls: [edit] },
+      { text: '', toolCalls: [{ id: 'g', name: 'create_chart', args: JSON.parse(chart('Dois').split('\n')[1]!) }] },
+      { text: '', toolCalls: [edit] },
+      { text: 'Pronto.', toolCalls: [] },
+    ];
+    const result = await runAssistantHarness({
+      provider: 'openai', model: 'm', apiKey: 'k', systemPrompt: 's', messages: [{ role: 'user', content: 'troque' }], tools: [],
+      executeTool: createBudgetToolExecutor({ user: { role: 'SEPLAN_ADMIN' } as never, defaultYear: 2026, charts, reports: book }),
+      callProvider: async () => turns.shift()!,
+    });
+    expect(book.finish(result.reply).report!.body).toContain('"Dois"');
   });
 
   it('texto longo é lido em partes, sem perder nada', async () => {

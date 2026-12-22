@@ -1,6 +1,6 @@
 import { AiProviderError, callAiProvider, type ProviderCallInput } from './providers';
 import { isFreeModelId } from './model-fallback';
-import { REPORT_READ_TOOL } from './report-format';
+import { REPORT_TOOLS } from './report-format';
 import { REPORT_MARK, visibleArgs } from './report-spec';
 import { serializeToolOutput } from './tool-output';
 import type {
@@ -113,8 +113,8 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
     };
 
     const key = callKey(call);
-    // O relatório muda entre uma leitura e outra.
-    if (answered.has(key) && call.name !== REPORT_READ_TOOL) {
+    // O relatório muda entre uma chamada e outra, e a mudança recusada pode ser repetida depois da correção.
+    if (answered.has(key) && !REPORT_TOOLS.includes(call.name)) {
       return finish(
         true,
         JSON.stringify({ note: 'Consulta idêntica já respondida nesta conversa: use aquele resultado.' }),

@@ -263,7 +263,12 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   /** Pergunta pronta vinda de um gráfico: entra no campo, sem apagar o que já estava escrito, e a pessoa envia. */
   const suggest = useCallback((question: string) => {
     setInput((current) => (current.trim() ? `${current.trimEnd()}\n${question}` : question));
-    inputRef.current?.focus({ preventScroll: true });
+    const field = inputRef.current;
+    if (field?.checkVisibility?.({ visibilityProperty: true }) === false) {
+      // O documento está cobrindo a conversa: sai da frente para a pessoa ver o pedido.
+      setDocumentTurn(null);
+      requestAnimationFrame(() => field.focus({ preventScroll: true }));
+    } else field?.focus({ preventScroll: true });
   }, []);
 
   const change = useCallback((update: (config: AssistantClientConfig) => AssistantClientConfig) => {

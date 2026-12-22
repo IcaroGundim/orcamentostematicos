@@ -100,5 +100,7 @@ describe('provedores por chave', () => {
   it('modelo sem visão: diz o que fazer, e não troca de modelo sozinho', async () => {
     const { done } = await sent('openrouter', () => Response.json({ error: { message: 'No endpoints found that support image input' } }, { status: 404 }));
     await expect(done).rejects.toMatchObject({ message: expect.stringContaining('leia imagens'), reason: undefined });
+    const plain = callAiProvider({ provider: 'openrouter', model: 'm', apiKey: 'k', systemPrompt: 's', messages: [{ role: 'user', content: 'oi' }], tools: [], fetchImpl: (async () => Response.json({ error: { message: 'No endpoints found for this image model' } }, { status: 404 })) as typeof fetch });
+    await expect(plain).rejects.toMatchObject({ reason: 'model' });
   });
 });
