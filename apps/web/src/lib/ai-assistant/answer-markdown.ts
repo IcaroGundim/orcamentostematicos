@@ -3,7 +3,10 @@
 export type Inline = { type: 'text' | 'strong' | 'em' | 'code' | 'math'; text: string };
 
 export type AnswerBlock =
-  | { type: 'heading' | 'paragraph' | 'math' | 'chart'; text: string }
+  | { type: 'heading'; text: string; level: number }
+  | { type: 'paragraph'; text: string }
+  | { type: 'math'; text: string }
+  | { type: 'chart'; text: string }
   | { type: 'code'; text: string; language: string }
   | { type: 'bullets'; items: string[] }
   | { type: 'quote'; blocks: AnswerBlock[] }
@@ -83,7 +86,7 @@ export function tableCells(row: string): string[] {
 const FENCE = /^\s*(`{3,}|~{3,})\s*([\p{L}\w+-]*)\s*$/u;
 const BULLET = /^\s*[-*•]\s+/;
 const ORDERED = /^\s*\d+[.)]\s+/;
-const HEADING = /^\s*#{1,6}\s+(.+)$/;
+const HEADING = /^\s*(#{1,6})\s+(.+)$/;
 const QUOTE = /^\s*>\s?/;
 const RULE = /^\s*(-{3,}|\*{3,})\s*$/;
 const DIVIDER = /^\|[\s:|-]+\|?$/;
@@ -153,7 +156,7 @@ export function parseAnswer(content: string): AnswerBlock[] {
     } else if ((math = takeMath()) !== null) {
       if (math) blocks.push({ type: 'math', text: math });
     } else if (heading) {
-      blocks.push({ type: 'heading', text: heading[1]! });
+      blocks.push({ type: 'heading', text: heading[2]!, level: heading[1]!.length });
       i += 1;
     } else if (QUOTE.test(line)) {
       const inner = take((row) => QUOTE.test(row)).map((row) => row.replace(QUOTE, ''));

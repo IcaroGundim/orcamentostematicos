@@ -1,5 +1,6 @@
 /** O que a pessoa muda num gráfico pronto (puro): tipo, séries ocultas, ordem e trecho. Os números não mudam. */
 
+import { PALETTE_SIZE, paletteColor, type PaletteId } from './chart-colors';
 import { CHART_KINDS, isPlot, parseChart, type ChartKind, type ChartSpec } from './chart-spec';
 
 export interface ChartView {
@@ -10,12 +11,14 @@ export interface ChartView {
   sorted: boolean;
   /** Trecho: posições em `labels` ou, em `scatter` e `curve`, valores do eixo horizontal. */
   range: [number, number] | null;
+  /** Paleta escolhida na tela; sem ela, vale a do gráfico. */
+  palette?: PaletteId;
 }
 
 export interface LegendItem {
   name: string;
-  /** Posição na paleta; -1 é o cinza de "Demais". A cor é da série e não muda quando outra some. */
-  color: number;
+  /** A cor é da série e não muda quando outra some. */
+  color: string;
   hidden: boolean;
   /** Só na pizza. */
   value: number;
@@ -33,22 +36,25 @@ const PERIOD =
   /^(\d{4}|\d{1,2}\/\d{2,4}|(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?([ /-].*)?|\d+[ºo°]? ?(tri|bim|sem).*)\*?$/i;
 export const isTimeline = (labels: string[]) => labels.every((label) => PERIOD.test(label));
 
-const MAX_SLICES = 8;
+const MAX_SLICES = PALETTE_SIZE;
 
-/** Fatias da maior para a menor; além da oitava, o resto se junta em "Demais". */
+/** A cor pedida para o item, ou o tom da paleta na posição dele. */
+const colorAt = (spec: ChartSpec, place: number, item = place) => spec.colors?.[item] ?? paletteColor(spec.palette, place);
+
+/** Fatias da maior para a menor; além da décima segunda, o resto se junta em "Demais". */
 export function pieSlices(spec: ChartSpec) {
   const all = spec.labels
     .map((name, i) => ({ name, value: spec.series[0]!.values[i] ?? 0, members: [i] }))
     .filter((item) => item.value > 0)
     .sort((a, b) => b.value - a.value);
-  const slices = all.slice(0, all.length > MAX_SLICES ? MAX_SLICES - 1 : MAX_SLICES).map((item, i) => ({ ...item, color: i }));
+  const slices = all.slice(0, all.length > MAX_SLICES ? MAX_SLICES - 1 : MAX_SLICES).map((item, i) => ({ ...item, color: colorAt(spec, i, item.members[0]!) }));
   const rest = all.slice(slices.length);
   if (rest.length > 0) {
     slices.push({
       name: `Demais (${rest.length})`,
       value: rest.reduce((sum, item) => sum + item.value, 0),
       members: rest.flatMap((item) => item.members),
-      color: -1,
+      color: paletteColor(spec.palette, -1),
     });
   }
   return slices;
@@ -86,20 +92,23 @@ function descending(spec: ChartSpec): number[] {
 
 export function viewChart(original: ChartSpec, view: ChartView = initialView(original)): ViewedChart {
   const hidden = new Set(view.hidden);
-  const base: ChartSpec = { ...original, chart: view.kind };
+  const base: ChartSpec = { ...original, chart: view.kind, ...(view.palette && { palette: view.palette }) };
+  // As cores pedidas valem para as partes originais: fatias não são séries, e uma paleta nova as substitui.
+  if (view.palette || (original.chart === 'pie') !== (view.kind === 'pie')) delete base.colors;
 
   if (view.kind === 'pie') {
     const slices = pieSlices(base);
     const shown = slices.flatMap((slice, i) => (hidden.has(i) ? [] : slice.members)).sort((a, b) => a - b);
     return {
-      spec: pick(base, shown),
+      spec: { ...pick(base, shown), ...(base.colors && { colors: shown.map((i) => base.colors![i] ?? null) }) },
       legend: slices.map(({ name, value, color }, i) => ({ name, value, color, hidden: hidden.has(i) })),
       offset: 0,
     };
   }
 
-  const legend = base.series.map((item, i) => ({ name: item.name, color: i, hidden: hidden.has(i), value: 0 }));
+  const legend = base.series.map((item, i) => ({ name: item.name, color: colorAt(base, i), hidden: hidden.has(i), value: 0 }));
   let spec: ChartSpec = { ...base, series: base.series.filter((_, i) => !hidden.has(i)) };
+  if (base.colors && hidden.size > 0) spec.colors = base.series.flatMap((_, i) => (hidden.has(i) ? [] : [base.colors![i] ?? null]));
   let offset = 0;
   if (view.range) {
     const [from, to] = view.range;

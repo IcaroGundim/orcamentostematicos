@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { numericColumns } from '@/lib/ai-assistant/answer-markdown';
+import { PALETTE_IDS, PALETTES } from '@/lib/ai-assistant/chart-colors';
 import { CHART_KIND_LABELS, chartTable, fullValue, hasYears, isPlot, xValue, type ChartKind, type ChartSpec } from '@/lib/ai-assistant/chart-spec';
 import { canHide, canSort, forExport, initialView, otherKinds, viewChart, type ChartView } from '@/lib/ai-assistant/chart-view';
 import { tableOrder, type TableSort } from '@/lib/ai-assistant/table-view';
@@ -392,6 +393,7 @@ export function ChartFigure({ spec, onAsk }: { spec: ChartSpec; onAsk?: (questio
   /** O navegador ainda manda um clique depois do arrasto. */
   const dropped = useRef(false);
   const [showData, setShowData] = useState(false);
+  const [showColors, setShowColors] = useState(false);
   const [hint, setHint] = useState(() => !hintSeen());
 
   useLayoutEffect(() => {
@@ -441,7 +443,9 @@ export function ChartFigure({ spec, onAsk }: { spec: ChartSpec; onAsk?: (questio
   const written = writtenTable(viewed.spec);
   const exported = forExport(viewed, view);
   const zooms = drawing !== null && (drawing.seek === 'x' || drawing.seek === 'xy') && !view.sorted && hits.length > 3;
-  const changed = view.kind !== initialView(spec).kind || view.hidden.length > 0 || view.sorted || view.range !== null;
+  const changed = view.kind !== initialView(spec).kind || view.hidden.length > 0 || view.sorted || view.range !== null || view.palette !== undefined;
+  // Com cor pedida pela pessoa, nenhuma paleta está em uso.
+  const palette = view.palette ?? (spec.colors ? null : (spec.palette ?? 'variada'));
 
   // O que não coube em pé já aparece deitado: oferecer os dois seria um botão sem efeito.
   const kinds = otherKinds(spec).filter((kind) => !(kind === 'bar' && view.kind === 'bar' && drawing?.shape === 'horizontal'));
@@ -642,24 +646,39 @@ export function ChartFigure({ spec, onAsk }: { spec: ChartSpec; onAsk?: (questio
           {hit && `${hit.title}: ${hit.rows.map((row) => `${row.name} ${row.value}`).join(', ')}`}
         </p>
       </div>
-      {(kinds.length > 1 || canSort(viewed, view.sorted) || changed) && (
-        <div className={styles.views} role="group" aria-label="Mudar o gráfico">
-          {kinds.length > 1 &&
-            kinds.map((kind) => (
-              <button key={kind} type="button" aria-pressed={kind === (drawing?.shape ?? view.kind)} onClick={() => pickKind(kind)}>
-                {sentence(CHART_KIND_LABELS[kind])}
-              </button>
-            ))}
-          {canSort(viewed, view.sorted) && (
-            <button type="button" aria-pressed={view.sorted} onClick={() => change({ sorted: !view.sorted })}>
-              Maior primeiro
+      <div className={styles.views} role="group" aria-label="Mudar o gráfico">
+        {kinds.length > 1 &&
+          kinds.map((kind) => (
+            <button key={kind} type="button" aria-pressed={kind === (drawing?.shape ?? view.kind)} onClick={() => pickKind(kind)}>
+              {sentence(CHART_KIND_LABELS[kind])}
             </button>
-          )}
-          {changed && (
-            <button type="button" onClick={() => change(initialView(spec))}>
-              Voltar ao original
+          ))}
+        {canSort(viewed, view.sorted) && (
+          <button type="button" aria-pressed={view.sorted} onClick={() => change({ sorted: !view.sorted })}>
+            Maior primeiro
+          </button>
+        )}
+        <button type="button" aria-expanded={showColors} onClick={() => setShowColors(!showColors)}>
+          Cores
+        </button>
+        {changed && (
+          <button type="button" onClick={() => change(initialView(spec))}>
+            Voltar ao original
+          </button>
+        )}
+      </div>
+      {showColors && (
+        <div className={styles.palettes} role="group" aria-label="Cores do gráfico">
+          {PALETTE_IDS.map((id) => (
+            <button key={id} type="button" aria-pressed={id === palette} onClick={() => change({ palette: id })}>
+              <span aria-hidden>
+                {PALETTES[id].colors.slice(0, 6).map((color) => (
+                  <i key={color} style={{ background: color }} />
+                ))}
+              </span>
+              {PALETTES[id].label}
             </button>
-          )}
+          ))}
         </div>
       )}
       {hint && <p className={styles.hint}>{tips}.</p>}

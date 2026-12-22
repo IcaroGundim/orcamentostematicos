@@ -5,6 +5,8 @@ import { CHART_TOOL, createChartBook, type ChartBook } from './chart-book';
 import { createDataSource, type AssistantDataSource } from './data-sources';
 import { FilterError } from './execution-query';
 import type { ToolExecutionOutput } from './harness';
+import { REPORT_TOOL } from './report-format';
+import type { ReportBook } from './report-spec';
 import type { Args } from './tool-args';
 import { getActionDetails, getBudgetCredits, queryExecution, searchBudgetActions } from './tools-execution';
 import { getPowersTransfer, getRevenue } from './tools-finance';
@@ -69,6 +71,15 @@ export function buildBudgetSystemPrompt(
     '- Se a ferramenta devolver erro, corrija o que ela apontou e chame de novo. Não desenhe gráfico com caracteres nem em Mermaid, HTML ou código.',
     '- Nas respostas anteriores, cada gráfico aparece como um bloco ```chart com os dados. Para mudar o tipo ou o recorte de um deles, chame `create_chart` de novo.',
     '',
+    '- Cores: o sistema varia a paleta. Escolha `palette` quando o assunto pedir (floresta para clima e meio ambiente) ou a pessoa pedir outras cores, e `colors` só para uma cor específica pedida por ela.',
+    '',
+    'Relatório (`create_report`):',
+    '- Só quando a pessoa pedir expressamente um relatório, um documento, um Word ou um PDF. Fora disso, responda na conversa e não ofereça o documento.',
+    '- Ordem: consulte tudo, crie os gráficos (de 2 a 6, conforme o assunto) e só então chame `create_report`, uma vez, com o texto completo.',
+    '- O texto é técnico e impessoal. Comece por um resumo com os principais números, siga com as seções de análise (cada gráfico ou tabela comentado) e termine com as conclusões e com uma seção de fontes, datas de referência e limites dos dados.',
+    '- Na resposta final, só de 2 a 4 frases com os achados: os botões de baixar aparecem sozinhos. Nunca escreva link nem diga que não consegue gerar arquivos.',
+    '- Para mudar um relatório já entregue, chame `create_report` de novo com o texto inteiro corrigido; os gráficos dele podem ir como blocos ```chart, iguais aos do histórico.',
+    '',
     'Fórmulas:',
     '- Use LaTeX entre \\( e \\) no meio da frase, e entre $$ e $$ em linhas próprias quando a fórmula merecer destaque. Nunca use $ simples: ele se confunde com R$.',
     '- Dentro da fórmula, escreva palavras com \\text{...}, percentual como \\% e reais como \\text{R\\$}.',
@@ -107,11 +118,13 @@ const TOOL_HANDLERS: Record<
 
 export function createBudgetToolExecutor({
   charts = createChartBook(),
+  reports,
   ...context
 }: {
   user: AuthUser;
   defaultYear: number | null;
   charts?: ChartBook;
+  reports?: ReportBook;
 }) {
   // A rota já barra os demais papéis; a conferência aqui protege um uso futuro.
   if (context.user.role !== 'SEPLAN_ADMIN') throw new Error('O assistente é restrito à SEPLAN.');
@@ -119,10 +132,11 @@ export function createBudgetToolExecutor({
 
   return async function executeBudgetTool(name: string, args: Args): Promise<ToolExecutionOutput> {
     if (name === CHART_TOOL) return charts.create(args);
+    if (name === REPORT_TOOL && reports) return reports.create(args);
     const handler = Object.hasOwn(TOOL_HANDLERS, name) ? TOOL_HANDLERS[name] : undefined;
     if (!handler) {
       return {
-        data: { error: `Ferramenta desconhecida: ${name}. Use uma de: ${[...Object.keys(TOOL_HANDLERS), CHART_TOOL].join(', ')}.` },
+        data: { error: `Ferramenta desconhecida: ${name}. Use uma de: ${[...Object.keys(TOOL_HANDLERS), CHART_TOOL, ...(reports ? [REPORT_TOOL] : [])].join(', ')}.` },
         summary: `Ferramenta desconhecida (${name})`,
       };
     }

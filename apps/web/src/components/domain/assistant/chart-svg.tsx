@@ -1,5 +1,4 @@
 import type { KeyboardEvent, ReactNode } from 'react';
-import { CHART_OTHER, categoricalColor } from '@/lib/chart-palette';
 import {
   fullValue,
   hasYears,
@@ -67,9 +66,15 @@ export interface ChartTouch {
 }
 
 let canvas: CanvasRenderingContext2D | null | undefined;
+type Measure = (text: string, size: number, weight: number) => number;
+let serverMeasure: Measure | null = null;
+/** No servidor não há canvas: quem monta o relatório mede pelo arquivo da fonte. */
+export const measureTextWith = (measure: Measure) => {
+  serverMeasure = measure;
+};
 export function textWidth(text: string, size: number, font: string, weight = 400): number {
   if (canvas === undefined) canvas = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-  if (!canvas) return text.length * size * 0.55;
+  if (!canvas) return serverMeasure?.(text, size, weight) ?? text.length * size * 0.55;
   canvas.font = `${weight} ${size}px ${font}`;
   return canvas.measureText(text).width;
 }
@@ -184,7 +189,6 @@ interface Own {
   'data-s': number;
   opacity?: number;
 }
-const colorOf = (item: LegendItem) => (item.color < 0 ? CHART_OTHER : categoricalColor(item.color));
 const ownOf = (index: number, touch?: ChartTouch): Own => ({
   'data-s': index,
   opacity: touch && touch.focus !== null && touch.focus !== index ? 0.2 : undefined,
@@ -584,7 +588,7 @@ function drawSideways(frame: Frame): Body {
 
 function drawPie({ spec, width, top, font, legend, touch }: Frame): Body {
   const rated = spec.valueFormat === 'percentual';
-  const listed = legend.map((item, index) => ({ ...item, index, fill: colorOf(item) })).filter((item) => touch || !item.hidden);
+  const listed = legend.map((item, index) => ({ ...item, index, fill: item.color })).filter((item) => touch || !item.hidden);
   const total = legend.reduce((sum, item) => sum + (item.hidden ? 0 : item.value), 0);
 
   const wide = width >= 500;
@@ -785,9 +789,9 @@ export function drawChart({ spec, legend, offset }: ViewedChart, width: number, 
         <g key={`k${item.index}`} {...legendProps(item, item.index, touch)}>
           <rect x={round(x - 4)} y={y - 15} width={round(size - 6)} height={21} fill="#ffffff" fillOpacity={0} />
           {lined ? (
-            <rect x={round(x)} y={y - 5.5} width={13} height={3} rx={1.5} fill={colorOf(item)} />
+            <rect x={round(x)} y={y - 5.5} width={13} height={3} rx={1.5} fill={item.color} />
           ) : (
-            <rect x={round(x)} y={y - 10} width={11} height={11} rx={3} fill={colorOf(item)} />
+            <rect x={round(x)} y={y - 10} width={11} height={11} rx={3} fill={item.color} />
           )}
           {label('n', x + 18, y, name!, { size: 12.5 })}
         </g>,
@@ -800,7 +804,7 @@ export function drawChart({ spec, legend, offset }: ViewedChart, width: number, 
   if (spec.yLabel && spec.chart !== 'pie' && !sideways) write('yl', spec.yLabel, 12, 16, 1, {});
 
   const top = y;
-  const shown = legend.flatMap((item, index) => (item.hidden ? [] : [{ color: colorOf(item), own: ownOf(index, touch) }]));
+  const shown = legend.flatMap((item, index) => (item.hidden ? [] : [{ color: item.color, own: ownOf(index, touch) }]));
   const frame: Frame = { spec, width, top, font, paint: shown, legend, offset, touch };
   const upright = spec.chart === 'pie' || sideways || isPlot(spec.chart) ? null : drawUpright(frame);
   const body = spec.chart === 'pie' ? drawPie(frame) : isPlot(spec.chart) ? drawPlot(frame) : (upright ?? drawSideways(frame));

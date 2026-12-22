@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { drawChart } from '@/components/domain/assistant/chart-svg';
+import { CHART_OTHER } from '@/lib/chart-palette';
+import { PALETTES } from './chart-colors';
 import { CHART_KINDS, parseChart, type ChartSpec } from './chart-spec';
 import { canHide, canSort, forExport, initialView, otherKinds, pieSlices, viewChart, type ChartView } from './chart-view';
 import { cellNumber, tableOrder } from './table-view';
@@ -14,7 +16,7 @@ describe('mudar o gráfico na tela', () => {
   it('ocultar uma série não muda a cor das outras', () => {
     const viewed = see(chart({}), { hidden: [0] });
     expect(viewed.spec.series.map((item) => item.name)).toEqual(['y']);
-    expect(viewed.legend).toMatchObject([{ hidden: true }, { hidden: false, color: 1 }]);
+    expect(viewed.legend).toMatchObject([{ hidden: true }, { hidden: false, color: PALETTES.variada.colors[1] }]);
     expect(canHide(viewed)).toBe(false);
   });
 
@@ -72,10 +74,10 @@ describe('mudar o gráfico na tela', () => {
   });
 
   it('ocultar "Demais" tira da planilha tudo o que ele juntava', () => {
-    const labels = Array.from({ length: 12 }, (_, i) => `n${i}`);
-    const pie = chart({ chart: 'pie', labels, series: [{ name: 'x', values: labels.map((_, i) => 12 - i) }] });
-    expect(pieSlices(pie).at(-1)).toMatchObject({ name: 'Demais (5)', value: 15, color: -1 });
-    expect(see(pie, { hidden: [7] }).spec.labels).toEqual(labels.slice(0, 7));
+    const labels = Array.from({ length: 16 }, (_, i) => `n${i}`);
+    const pie = chart({ chart: 'pie', labels, series: [{ name: 'x', values: labels.map((_, i) => 16 - i) }] });
+    expect(pieSlices(pie).at(-1)).toMatchObject({ name: 'Demais (5)', value: 15, color: CHART_OTHER });
+    expect(see(pie, { hidden: [11] }).spec.labels).toEqual(labels.slice(0, 11));
   });
 
   it('nenhuma combinação de cliques quebra o desenho', () => {

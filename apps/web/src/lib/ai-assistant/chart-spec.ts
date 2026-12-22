@@ -5,6 +5,8 @@
  * ```chart dentro da resposta e para a exportação.
  */
 
+import { isDrawable, isPalette, PALETTE_SIZE, type PaletteId } from './chart-colors';
+
 export const CHART_KINDS = ['line', 'area', 'bar', 'horizontal', 'stacked', 'pie', 'scatter', 'curve'] as const;
 export type ChartKind = (typeof CHART_KINDS)[number];
 
@@ -40,9 +42,12 @@ export interface ChartSpec {
   xLabel?: string;
   yLabel?: string;
   footnote?: string;
+  palette?: PaletteId;
+  /** Cores pedidas, uma por série (na pizza, uma por fatia, na ordem de `labels`); o que faltar vem da paleta. */
+  colors?: Array<string | null>;
 }
 
-export const CHART_LIMITS = { series: 8, labels: 60, points: 300, slices: 40 } as const;
+export const CHART_LIMITS = { series: PALETTE_SIZE, labels: 60, points: 300, slices: 40 } as const;
 
 export const isPlot = (kind: ChartKind) => kind === 'scatter' || kind === 'curve';
 
@@ -146,6 +151,10 @@ function parse(input: unknown): ChartSpec {
   // Modelo que põe o % no nome e esquece da unidade: "5,2" sairia sem o sinal.
   const rated = valueFormat === 'numero' && series.every((item) => item.name.includes('%'));
 
+  const colors = listOf(input.colors)
+    ?.slice(0, chart === 'pie' ? labels.length : series.length)
+    .map((color) => (isDrawable(color) ? color.toLowerCase() : null));
+
   return {
     chart,
     title,
@@ -156,6 +165,9 @@ function parse(input: unknown): ChartSpec {
     xLabel: textOf(input.xLabel, 80),
     yLabel: textOf(input.yLabel, 80),
     footnote: textOf(input.footnote, 300),
+    // Cor errada não impede o gráfico: vale a da paleta.
+    ...(isPalette(input.palette) ? { palette: input.palette } : {}),
+    ...(colors?.some(Boolean) ? { colors } : {}),
   };
 }
 

@@ -60,9 +60,11 @@ import { describeQuery } from '@/lib/ai-assistant/query-label';
 import { applyProgress, firstSteps, formatDuration } from '@/lib/ai-assistant/work-log';
 import { api, apiResponse } from '@/lib/api';
 import { CHART_TOOL } from '@/lib/ai-assistant/chart-book';
+import { REPORT_TOOL } from '@/lib/ai-assistant/report-format';
 import { AnswerBody } from './answer-body';
 import { AssistantSettings } from './assistant-settings';
 import styles from './assistant.module.css';
+import { ReportCard } from './report-card';
 import { ConnectGuide, ConnectStart, type AgentAction } from './connect-guide';
 import { EffortPill } from './effort-pill';
 import { HistoryList } from './history-list';
@@ -145,7 +147,7 @@ function Swap({ notice, onPick }: { notice: SwitchNotice | { kind: 'next'; to: s
 
 function Source({ trace: all }: { trace: ToolTraceItem[] }) {
   // Montar um gráfico não é consultar uma base.
-  const trace = all.filter((item) => item.name !== CHART_TOOL);
+  const trace = all.filter((item) => item.name !== CHART_TOOL && item.name !== REPORT_TOOL);
   if (trace.length === 0) return null;
   const names = [...new Set(trace.map((item) => item.label))];
   return (
@@ -476,6 +478,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
             ...turn,
             answer: {
               content: result.reply,
+              report: result.report,
               trace: result.toolTrace,
               model: { provider: result.provider, id: result.model, label: result.modelLabel },
               switched: result.modelSwitch,
@@ -918,6 +921,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                             {turn.answer ? (
                               <>
                                 <AnswerBody content={turn.answer.content} name={turn.question} onAsk={suggest} />
+                                {turn.answer.report && <ReportCard report={turn.answer.report} />}
                                 <div className={styles.meta}>
                                   {config.showToolTrace && <Source trace={turn.answer.trace} />}
                                   <span>

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { RunHarnessResult, ToolExecutionOutput } from '@/lib/ai-assistant/harness';
 import { effortFor } from '@/lib/ai-assistant/model-efforts';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
+import { visibleArgs } from '@/lib/ai-assistant/report-spec';
 import { serializeToolOutput } from '@/lib/ai-assistant/tool-output';
 import {
   AI_PROVIDERS,
@@ -21,7 +22,8 @@ import { openMcpServer } from './mcp-server';
 import { startProcess } from './process';
 import { buildInvocation, createOutputReader, explainFailure } from './protocols';
 
-const TIMEOUT_MS = 5 * 60_000;
+/** Um relatório pede várias consultas e um texto longo. */
+const TIMEOUT_MS = 8 * 60_000;
 const MAX_TOOL_CHARS = 24_000;
 const MAX_HISTORY_CHARS = 120_000;
 /** Cada pergunta abre um programa inteiro na VPS. */
@@ -102,7 +104,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunHarnessResu
       const id = `c${calls}`;
       const startedAt = Date.now();
       const toolLabel = options.tools.find((tool) => tool.name === name)?.label ?? name;
-      report({ type: 'tool-start', id, name, label: toolLabel, args });
+      report({ type: 'tool-start', id, name, label: toolLabel, args: visibleArgs(name, args) });
       let ok = true;
       let summary: string | undefined;
       let content: string;
@@ -116,7 +118,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunHarnessResu
         content = summary;
       }
       const durationMs = Date.now() - startedAt;
-      toolTrace.push({ name, label: toolLabel, args, durationMs, ok, summary });
+      toolTrace.push({ name, label: toolLabel, args: visibleArgs(name, args), durationMs, ok, summary });
       report({ type: 'tool-end', id, ok, durationMs, summary });
       running -= 1;
       if (running === 0) think();

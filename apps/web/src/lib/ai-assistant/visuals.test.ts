@@ -23,7 +23,7 @@ describe('conferência do gráfico', () => {
   it('diz ao modelo o que corrigir', () => {
     expect(problem({ chart: 'radar' })).toContain('line, area');
     expect(problem({ series: [{ name: 'Pago', values: [1] }] })).toContain('mesmo tamanho');
-    expect(problem({ series: Array.from({ length: 9 }, (_, i) => ({ name: `s${i}`, values: [1, 2] })) })).toContain('8 séries');
+    expect(problem({ series: Array.from({ length: 13 }, (_, i) => ({ name: `s${i}`, values: [1, 2] })) })).toContain('12 séries');
     expect(problem({ series: [base.series[0], base.series[0]] })).toContain('nome diferente');
     expect(problem({ series: [{ name: 'Pago', values: [null, null] }] })).toContain('nenhum valor');
     expect(problem({ chart: 'pie', series: [{ name: 'Pago', values: [-1, 2] }] })).toContain('negativo');
@@ -112,7 +112,7 @@ describe('gráficos na resposta', () => {
   it('devolve o erro ao modelo e limita a quantidade', () => {
     const charts = createChartBook();
     expect(charts.create({ chart: 'bar' }).data).toHaveProperty('error');
-    for (let i = 0; i < 8; i += 1) charts.create({ ...base, title: `g${i}` });
+    for (let i = 0; i < 16; i += 1) charts.create({ ...base, title: `g${i}` });
     expect(charts.create(base).data).toHaveProperty('error');
   });
 
@@ -163,7 +163,7 @@ describe('texto da resposta', () => {
   it('mantém listas, títulos, código e bloco sem fechamento', () => {
     const text = '## Título\n- a\n- b\n3. c\n---\n```sql\nselect 1\n\n| x |\n```\nfim\n```chart\n{"a":1';
     expect(parseAnswer(text)).toEqual([
-      { type: 'heading', text: 'Título' },
+      { type: 'heading', text: 'Título', level: 2 },
       { type: 'bullets', items: ['a', 'b'] },
       { type: 'numbers', start: 3, items: ['c'] },
       { type: 'code', language: 'sql', text: 'select 1\n\n| x |' },

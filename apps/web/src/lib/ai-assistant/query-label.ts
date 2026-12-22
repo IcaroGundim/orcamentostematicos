@@ -1,5 +1,6 @@
 /** O que cada consulta procura, em português, para quem acompanha o assistente (puro). */
 
+import { isPalette, PALETTES } from './chart-colors';
 import { CHART_KIND_LABELS } from './chart-spec';
 import { SEGMENTS } from './payroll-options';
 import { PROCUREMENT_SITUATION_LABELS, PROCUREMENT_TYPE_META } from '@/lib/procurement';
@@ -70,6 +71,7 @@ const on = (label: string) => (value: string) => (value === 'true' ? label : nul
 const PARTS: Array<[key: string, describe: (value: string, args: Record<string, unknown>) => string | null]> = [
   ['chart', lookup(CHART_KIND_LABELS)],
   ['title', (value) => value],
+  ['palette', (value) => (isPalette(value) ? `cores ${PALETTES[value].label.toLowerCase()}` : null)],
   ['query', searched],
   ['text', searched],
   ['search', searched],

@@ -1,3 +1,5 @@
+import type { Report } from './report-format';
+
 /** Provedores pagos por chave de API. */
 export type AiKeyProviderId = 'openai' | 'gemini' | 'anthropic' | 'openrouter';
 /** Programas oficiais que rodam no servidor com a assinatura de cada pessoa (`lib/ai-agents`). */
@@ -314,6 +316,8 @@ export interface ModelSwitch {
 
 export interface AssistantChatResponse {
   reply: string;
+  /** O documento pedido, quando houve um. */
+  report?: Report;
   toolTrace: ToolTraceItem[];
   usage: AssistantUsage;
   provider: AiProviderId;

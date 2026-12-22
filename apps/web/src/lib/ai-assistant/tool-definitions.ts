@@ -9,6 +9,7 @@ import { PROCUREMENT_SITUATIONS, PROCUREMENT_TYPES } from '@/lib/procurement';
 import { SUPPLIER_SORTS } from '@/lib/procurement-suppliers';
 import { REVENUE_CATEGORIES } from '@/lib/revenue';
 import { CHART_TOOL } from './chart-book';
+import { PALETTE_IDS } from './chart-colors';
 import { CHART_KINDS, VALUE_FORMATS } from './chart-spec';
 import {
   CONTRACT_TYPES,
@@ -21,6 +22,7 @@ import {
   POWER_CODES,
   SITUATIONS,
 } from './payroll-options';
+import { REPORT_FORMATS, REPORT_TOOL } from './report-format';
 import { EXECUTION_DIMENSIONS, EXECUTION_SORTS } from './execution-query';
 import type { AssistantToolDefinition, JsonSchemaProperty } from './types';
 
@@ -359,7 +361,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         },
         series: {
           type: 'array',
-          description: 'Até 8 séries. Todas na mesma unidade: medidas de escalas diferentes vão em gráficos separados.',
+          description: 'Até 12 séries. Todas na mesma unidade: medidas de escalas diferentes vão em gráficos separados.',
           items: {
             type: 'object',
             description: 'Uma série.',
@@ -382,8 +384,39 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         xLabel: text('O que está no eixo horizontal (opcional).'),
         yLabel: text('O que está no eixo vertical (opcional).'),
         footnote: text('Fonte e data de referência dos números (ex.: "QDD 2026, acumulado até novembro").'),
+        palette: choice(
+          PALETTE_IDS,
+          'Cores do gráfico (opcional; sem ela o sistema varia sozinho): variada = tons bem diferentes, para muitas séries; oceano = azuis; floresta = verdes, para meio ambiente; terra = tons quentes; ipe = roxo, amarelo e rosa; vibrante = cores fortes.',
+        ),
+        colors: {
+          type: 'array',
+          description: 'Só quando a pessoa pedir uma cor específica: um código #rrggbb por série (na pizza, por item de labels), na mesma ordem.',
+          items: text('Cor em #rrggbb.'),
+        },
       },
       required: ['chart', 'title', 'valueFormat', 'series'],
+    },
+  },
+  {
+    name: REPORT_TOOL,
+    label: 'Relatório',
+    description:
+      'Monta um relatório para baixar em Word e PDF. Use SOMENTE quando a pessoa pedir expressamente um relatório, documento, Word ou PDF; qualquer outra pergunta é respondida na conversa. Chame por último, depois das consultas e dos gráficos, com o texto completo. Chamar de novo substitui o anterior.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: text('Título da capa, com o assunto e o recorte.'),
+        subtitle: text('Linha de apoio da capa: exercício e data de referência dos dados (opcional).'),
+        formats: {
+          type: 'array',
+          description: 'Só o formato pedido. Sem preferência, os dois.',
+          items: choice(REPORT_FORMATS, 'Formato.'),
+        },
+        body: text(
+          'O relatório inteiro em Markdown: "## " nas seções e "### " nas subseções, sem numerar (o sistema numera e faz a capa e o sumário), sem repetir o título. Parágrafos, listas, tabelas de até 9 colunas, fórmulas em \\( \\) ou $$ $$, e o marcador de cada gráfico, como [[grafico:1]], sozinho numa linha.',
+        ),
+      },
+      required: ['title', 'body'],
     },
   },
 ];

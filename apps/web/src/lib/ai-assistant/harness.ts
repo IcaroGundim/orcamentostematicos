@@ -1,5 +1,6 @@
 import { AiProviderError, callAiProvider, type ProviderCallInput } from './providers';
 import { isFreeModelId } from './model-fallback';
+import { REPORT_MARK, visibleArgs } from './report-spec';
 import { serializeToolOutput } from './tool-output';
 import type {
   AiKeyProviderId,
@@ -52,7 +53,7 @@ export interface RunHarnessResult {
 }
 
 /** Consultas, uma rodada de gráficos, uma de correção e a conclusão. */
-const DEFAULT_MAX_STEPS = 10;
+const DEFAULT_MAX_STEPS = 14;
 const DEFAULT_MAX_TOOL_PAYLOAD_CHARS = 24_000;
 /** O andamento sai aos poucos e quem pergunta pode parar: dá para esperar o esforço máximo. */
 const DEFAULT_TIME_BUDGET_MS = 240_000;
@@ -63,7 +64,8 @@ const finalCallReserve = (budget: number) => Math.min(60_000, Math.max(30_000, b
 const MIN_QUERY_CALL_MS = 12_000;
 
 const FINAL_STEP_NOTE =
-  '[Aviso do sistema] O limite de consultas foi atingido. Responda agora à pergunta com os dados já consultados e diga o que ficou sem verificar. Para gráfico já criado, use o marcador dele; para um novo, escreva um bloco ```chart com o JSON que create_chart receberia.';
+  '[Aviso do sistema] O limite de consultas foi atingido. Responda agora à pergunta com os dados já consultados e diga o que ficou sem verificar. Para gráfico já criado, use o marcador dele; para um novo, escreva um bloco ```chart com o JSON que create_chart receberia. ' +
+  `Se a pessoa pediu um relatório e ele ainda não foi criado, escreva a linha ${REPORT_MARK} e, abaixo dela, "# Título" e o texto completo do relatório: o sistema o transforma em documento.`;
 
 /** JSON com chaves ordenadas: `{a,b}` e `{b,a}` são a mesma consulta. */
 function callKey(call: HarnessToolCall): string {
@@ -97,12 +99,13 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
   async function runTool(call: HarnessToolCall, id: string): Promise<{ traceItem: ToolTraceItem; message: HarnessMessage }> {
     const callStartedAt = now();
     const label = toolLabels.get(call.name) ?? call.name;
-    report({ type: 'tool-start', id, name: call.name, label, args: call.args });
+    const args = visibleArgs(call.name, call.args);
+    report({ type: 'tool-start', id, name: call.name, label, args });
     const finish = (ok: boolean, content: string, summary?: string) => {
       const durationMs = now() - callStartedAt;
       report({ type: 'tool-end', id, ok, durationMs, summary });
       return {
-        traceItem: { name: call.name, label, args: call.args, durationMs, ok, summary },
+        traceItem: { name: call.name, label, args, durationMs, ok, summary },
         message: { role: 'tool' as const, toolCallId: call.id, name: call.name, content },
       };
     };

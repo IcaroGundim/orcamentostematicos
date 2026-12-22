@@ -46,8 +46,8 @@ function buildGeminiThinkingConfig(
 }
 
 const ANTHROPIC_MAX_TOKENS_BY_EFFORT: Record<ActiveReasoningEffort, number> = {
-  low: 4096,
-  medium: 8192,
+  low: 8192,
+  medium: 16384,
   high: 16384,
   xhigh: 24576,
   max: 32768,
@@ -521,7 +521,7 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
   const activeEffort = resolveActiveEffort(input.effort);
   const body: Record<string, unknown> = {
     model: input.model,
-    max_tokens: activeEffort ? ANTHROPIC_MAX_TOKENS_BY_EFFORT[activeEffort] : 8192,
+    max_tokens: activeEffort ? ANTHROPIC_MAX_TOKENS_BY_EFFORT[activeEffort] : 16384,
     system: input.systemPrompt,
     messages,
   };
