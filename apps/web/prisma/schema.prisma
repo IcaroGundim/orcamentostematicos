@@ -101,11 +101,28 @@ model User {
   lastSeenAt       DateTime?
   createdAt        DateTime  @default(now())
 
-  sessions              Session[]
-  assignments           ThematicAssignment[]
-  activityLogs          UserActivityLog[]
-  passwordResetTokens   PasswordResetToken[]
-  budgetImportRevisions BudgetImportRevision[]
+  sessions               Session[]
+  assignments            ThematicAssignment[]
+  activityLogs           UserActivityLog[]
+  passwordResetTokens    PasswordResetToken[]
+  budgetImportRevisions  BudgetImportRevision[]
+  assistantConversations AssistantConversation[]
+}
+
+/// Conversa do assistente do orçamento. Só o dono lê, altera ou apaga.
+model AssistantConversation {
+  id        String   @id
+  userId    String
+  /// Perguntas na ordem, para listar e buscar sem abrir `turns`.
+  questions String[]
+  /// `AssistantTurn[]` de `lib/ai-assistant/conversation.ts`.
+  turns     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
 }
 
 model UserActivityLog {

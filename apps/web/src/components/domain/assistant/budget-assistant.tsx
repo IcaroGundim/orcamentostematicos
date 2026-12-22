@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   ArrowUpIcon,
   ChevronUpIcon,
+  HistoryIcon,
   Maximize2Icon,
   Minimize2Icon,
   PlusIcon,
@@ -64,13 +65,18 @@ import { AssistantSettings } from './assistant-settings';
 import styles from './assistant.module.css';
 import { ConnectGuide, ConnectStart, type AgentAction } from './connect-guide';
 import { EffortPill } from './effort-pill';
+import { HistoryList } from './history-list';
 import { LabIcon } from './lab-icon';
 import { ModelPanel } from './model-panel';
+import { useHistory } from './use-history';
 import { useLauncherSpot } from './use-launcher-spot';
 import { usePanelSize } from './use-panel-size';
 import { WorkSteps } from './work-steps';
 
-type View = 'home' | 'chat' | 'config';
+type View = 'home' | 'chat' | 'history' | 'config';
+
+/** Quantas conversas guardadas aparecem na tela inicial. */
+const RECENT = 3;
 
 const MAX_QUESTION = 8000;
 const CONNECTION_LOST = 'A conexão caiu antes de a resposta ficar pronta. Tente de novo.';
@@ -180,8 +186,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const [view, setView] = useState<View>('home');
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
   const [current, setCurrent] = useState(0);
-  /** Conversa trocada por uma nova; dá para voltar a ela pelo início. */
-  const [previous, setPrevious] = useState<AssistantTurn[] | null>(null);
+  /** Identifica no histórico a conversa que está na tela. */
+  const [conversation, setConversation] = useState(newId);
   /** Resposta que acabou de chegar: só ela entra animada. */
   const [fresh, setFresh] = useState<string | null>(null);
   /** Como terminou a pergunta com a janela fechada; o botão avisa. */
@@ -231,6 +237,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const invited = inviting && accounts.some((item) => !item.problem);
   const shown: View = ready ? view : 'config';
   const sending = turns.some(isPending);
+  const history = useHistory(conversation, turns, open && ready);
   const zoom = CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === config.fontSize)?.zoom ?? 1;
 
   /* ── Configuração ── */
@@ -359,7 +366,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   }, [open]);
 
   useEffect(() => {
-    if (open && shown !== 'config') inputRef.current?.focus({ preventScroll: true });
+    if (open && (shown === 'home' || shown === 'chat')) inputRef.current?.focus({ preventScroll: true });
   }, [open, shown]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -520,20 +527,32 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     setPicking(null);
     if (sending) stop();
     void turnSheet(() => {
-      if (turns.length > 0) setPrevious(turns.map((turn) => (isPending(turn) ? interruptTurn(turn) : turn)));
+      setConversation(newId());
       setTurns([]);
       setCurrent(0);
       go('home');
     }).then(() => inputRef.current?.focus({ preventScroll: true }));
   }
 
-  function backToPrevious() {
+  async function openConversation(id: string) {
+    if (id === conversation && turns.length > 0) return go('chat');
+    if (sending) stop();
+    const content = await history.read(id);
+    if (!content) return go('history'); // o motivo aparece lá
     void turnSheet(() => {
-      setTurns(previous!);
-      setCurrent(previous!.length - 1);
-      setPrevious(null);
+      setConversation(id);
+      setTurns(content);
+      setCurrent(content.length - 1);
       go('chat');
     });
+  }
+
+  async function deleteConversation(id: string) {
+    if (id === conversation && sending) stop();
+    if (!(await history.remove(id)) || id !== conversation) return;
+    setConversation(newId());
+    setTurns([]);
+    setCurrent(0);
   }
 
   function send() {
@@ -721,7 +740,20 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                   <span>Nova conversa</span>
                 </button>
               )}
-              {ready && shown === 'config' ? (
+              {ready && (
+                <button
+                  type="button"
+                  className={styles.footButton}
+                  aria-current={shown === 'history'}
+                  aria-label="Histórico"
+                  title="Histórico"
+                  onClick={() => go('history')}
+                >
+                  <HistoryIcon />
+                  <span>Histórico</span>
+                </button>
+              )}
+              {ready && (shown === 'config' || shown === 'history') ? (
                 <button
                   type="button"
                   className={styles.footButton}
@@ -822,6 +854,16 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                     onUse={startUsing}
                   />
                 )}
+                {shown === 'history' && (
+                  <HistoryList
+                    items={history.items}
+                    problem={history.problem}
+                    current={turns.length > 0 ? conversation : ''}
+                    onOpen={(id) => void openConversation(id)}
+                    onDelete={(id) => void deleteConversation(id)}
+                    onRetry={() => void history.load()}
+                  />
+                )}
                 {shown === 'home' && (
                   <>
                     <h2 className={styles.hello}>
@@ -847,10 +889,20 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                         </section>
                       ))}
                     </div>
-                    {previous && (
-                      <button type="button" className={`${styles.link} ${styles.back}`} onClick={backToPrevious}>
-                        Voltar à conversa anterior
-                      </button>
+                    {history.items && history.items.length > 0 && (
+                      <section className={styles.recent}>
+                        <h3>Suas últimas conversas</h3>
+                        {history.items.slice(0, RECENT).map((item) => (
+                          <button key={item.id} type="button" title={item.questions[0]} onClick={() => void openConversation(item.id)}>
+                            {item.questions[0]}
+                          </button>
+                        ))}
+                        {history.items.length > RECENT && (
+                          <button type="button" className={styles.link} onClick={() => go('history')}>
+                            Ver todo o histórico
+                          </button>
+                        )}
+                      </section>
                     )}
                   </>
                 )}
@@ -931,12 +983,20 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                         </Fragment>
                       );
                     })}
+                    {history.unsaved && !sending && (
+                      <p role="status" className={styles.stopped}>
+                        Esta conversa não foi guardada no histórico.{' '}
+                        <button type="button" className={styles.link} onClick={history.retry}>
+                          Tentar de novo
+                        </button>
+                      </p>
+                    )}
                     {upcoming && <Swap notice={{ kind: 'next', to: inUse.label }} />}
                   </div>
                 )}
               </div>
 
-              {shown !== 'config' && (
+              {(shown === 'home' || shown === 'chat') && (
                 <form
                   className={styles.ask}
                   onSubmit={(event) => {

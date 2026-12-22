@@ -231,7 +231,24 @@
 .topics button { width: 100%; padding: 7px 8px; border-radius: 14px; }
 /* Na janela estreita cabe uma sugestão por assunto, sem rolar. */
 .topics button + button { display: none; }
-.back { margin-top: 18px; }
+.recent { margin: 16px -8px 0; padding-top: 12px; border-top: 1px solid var(--l); }
+.recent h3 { font-size: 14px; font-weight: 600; color: var(--ink2); margin: 0 0 2px 8px; }
+.recent button { display: block; max-width: 100%; padding: 7px 8px; border-radius: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recent button:not(.link) { width: 100%; }
+.recent button:not(.link):hover { background: var(--p); color: var(--gt); }
+
+/* ── Histórico: as conversas guardadas de quem está logado ── */
+.history ul { list-style: none; margin: 6px -8px 0; padding: 0; }
+.period { font-size: 14px; font-weight: 600; color: var(--ink2); margin: 16px 0 2px 8px; }
+.past { display: flex; align-items: center; gap: 4px; border-radius: 16px; padding-right: 4px; }
+.past:hover, .past:focus-within, .past[aria-current='true'] { background: var(--p); }
+.pastOpen { flex: 1; padding: 8px; border-radius: 16px; }
+.pastOpen span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+.past[aria-current='true'] .pastOpen span { font-weight: 600; color: var(--gt); }
+.pastOpen small { font-size: 13px; color: var(--ink2); }
+.past .eye:hover { color: var(--erro); }
+.sure { display: flex; align-items: center; gap: 14px; padding: 0 10px; flex: none; font-size: 14px; }
+.none { margin: 16px 0; color: var(--ink2); }
 .topics button:not(:disabled):hover { background: var(--p); color: var(--gt); }
 
 /* ── Campo de pergunta ── */
@@ -467,6 +484,7 @@
 /* Na menor largura, o título inteiro só cabe um pouco menor. */
 @container (max-width: 380px) {
   .title { font-size: 14px; }
+  .footButton { width: 33px; }
 }
 /* Sem largura para ícone e nome: nas abas fica o nome; no filtro, o ícone. */
 @container (max-width: 420px) {
