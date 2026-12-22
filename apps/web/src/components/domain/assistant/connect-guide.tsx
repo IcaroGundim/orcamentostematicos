@@ -97,8 +97,11 @@ export function ConnectGuide({ agent, account, onAction, onUse, onBack }: Connec
   const [busy, setBusy] = useState(false);
   const started = useRef(false);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const codeRef = useRef<HTMLInputElement | null>(null);
 
   const login = account.login && account.login.state !== 'error' && account.login.url ? account.login : null;
+  /** Código entregue: a caixa dá lugar ao andamento, no mesmo ponto da tela. */
+  const checking = login?.wantsCode === true && (login.state === 'checking' || (busy && pasted.trim() !== ''));
   const problem = error ?? account.problem ?? (busy ? null : account.login?.message);
 
   async function act(action: AgentAction, code?: string) {
@@ -130,6 +133,13 @@ export function ConnectGuide({ agent, account, onAction, onUse, onBack }: Connec
   function sendCode(value: string) {
     setPasted(value);
     if (value.trim()) void act('code', value.trim());
+  }
+
+  async function pasteCode() {
+    const text = await navigator.clipboard?.readText().catch(() => '');
+    if (text?.trim()) return sendCode(text);
+    codeRef.current?.focus();
+    setCodeError('O navegador não deixou ler o código copiado. Clique na caixa e use Ctrl+V.');
   }
 
   if (account.connected) {
@@ -181,38 +191,52 @@ export function ConnectGuide({ agent, account, onAction, onUse, onBack }: Connec
                   <a className={styles.connect} href={login.url!} target="_blank" rel="noopener noreferrer">
                     Abrir a página de entrada
                   </a>
-                  <p>Depois de entrar e autorizar, a página mostra um código. Copie.</p>
+                  <p>Depois de entrar e autorizar, a página mostra um código. Copie e volte aqui.</p>
                 </Step>
-                <Step title="Cole o código aqui">
-                  <form
-                    className={styles.field}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      sendCode(pasted);
-                    }}
-                  >
-                    <input
-                      aria-label="Código da página"
-                      placeholder="Cole aqui"
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={busy || login.state === 'checking'}
-                      value={pasted}
-                      aria-invalid={codeError !== null}
-                      onChange={(event) => {
-                        setPasted(event.target.value);
-                        setCodeError(null);
-                      }}
-                      onPaste={(event) => {
-                        // Colar já basta: menos um botão para descobrir.
+                <Step title={checking ? 'Código recebido' : 'Traga o código para cá'}>
+                  {checking ? (
+                    <p role="status" className={styles.checking}>
+                      <i className={styles.ring} aria-hidden /> Conferindo com o {name}. Leva alguns segundos.
+                    </p>
+                  ) : (
+                    <form
+                      className={styles.field}
+                      onSubmit={(event) => {
                         event.preventDefault();
-                        sendCode(event.clipboardData.getData('text'));
+                        sendCode(pasted);
                       }}
-                    />
-                    <button className={styles.test} disabled={!pasted.trim() || busy || login.state === 'checking'}>
-                      Confirmar
-                    </button>
-                  </form>
+                    >
+                      <input
+                        ref={codeRef}
+                        aria-label="Código da página"
+                        placeholder="Código da página"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={busy}
+                        value={pasted}
+                        aria-invalid={codeError !== null}
+                        onChange={(event) => {
+                          setPasted(event.target.value);
+                          setCodeError(null);
+                        }}
+                        onPaste={(event) => {
+                          // Colar já basta: menos um botão para descobrir.
+                          event.preventDefault();
+                          sendCode(event.clipboardData.getData('text'));
+                        }}
+                      />
+                      {/* Vazia, a caixa oferece colar; com texto digitado, confirmar. Nunca um botão sem função. */}
+                      {pasted.trim() ? (
+                        <button key="confirmar" className={styles.test} disabled={busy}>
+                          Confirmar
+                        </button>
+                      ) : (
+                        <button key="colar" type="button" className={styles.test} disabled={busy} onClick={() => void pasteCode()}>
+                          Colar código
+                        </button>
+                      )}
+                    </form>
+                  )}
                   {codeError && (
                     <p role="alert" className={styles.bad}>
                       {codeError}
@@ -251,10 +275,11 @@ export function ConnectGuide({ agent, account, onAction, onUse, onBack }: Connec
               </>
             )}
           </ol>
-          <p role="status" className={styles.waiting}>
-            <i className={styles.ring} aria-hidden />
-            {login.state === 'checking' ? 'Conferindo o código…' : 'Esperando a sua confirmação. Esta tela avança sozinha.'}
-          </p>
+          {!login.wantsCode && (
+            <p role="status" className={styles.waiting}>
+              <i className={styles.ring} aria-hidden /> Esperando a sua confirmação. Esta tela avança sozinha.
+            </p>
+          )}
           <details>
             <summary>Não deu certo?</summary>
             <ul>

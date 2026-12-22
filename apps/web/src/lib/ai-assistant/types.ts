@@ -81,6 +81,8 @@ export interface AiModelOption {
   /** Dólares por milhão de tokens lidos e escritos, quando o catálogo informa. */
   price?: { input: number; output: number };
   supportsReasoning?: boolean;
+  /** Níveis de esforço que o modelo aceita, quando a lista informa. */
+  efforts?: Array<Exclude<AiReasoningEffort, 'auto'>>;
   /** Sem custo por uso no OpenRouter. */
   free?: boolean;
   /** Acompanha a linha: aponta sempre para a versão mais nova e não sai do ar com ela. */

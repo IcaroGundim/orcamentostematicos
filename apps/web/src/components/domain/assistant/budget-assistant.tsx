@@ -40,6 +40,7 @@ import {
   type SwitchNotice,
 } from '@/lib/ai-assistant/conversation';
 import { readEventStream } from '@/lib/ai-assistant/event-stream';
+import { effortFor } from '@/lib/ai-assistant/model-efforts';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
 import { labOf } from '@/lib/ai-assistant/model-lab';
 import {
@@ -287,6 +288,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     : null;
   const inUse = retired?.to ? { provider, id: retired.to.id, label: retired.to.label } : selected;
   const inUseOption = optionOf(inUse.provider, inUse.id);
+  const efforts = inUseOption?.efforts;
   const inUseLab = labOf(inUse.provider, inUse.id);
 
   const listProvider = picking?.provider ?? provider;
@@ -945,12 +947,15 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                       <span key={inUse.id}>{inUse.label}</span>
                       <ChevronUpIcon />
                     </button>
-                    <EffortPill
-                      value={config.effort}
-                      onChange={(effort) => change((saved) => ({ ...saved, effort }))}
-                      active={open}
-                      disabled={sending}
-                    />
+                    {inUseOption?.supportsReasoning !== false && (
+                      <EffortPill
+                        value={efforts && config.effort !== 'auto' ? effortFor(efforts, config.effort) : config.effort}
+                        onChange={(effort) => change((saved) => ({ ...saved, effort }))}
+                        efforts={efforts}
+                        active={open}
+                        disabled={sending}
+                      />
+                    )}
                     {sending ? (
                       <button
                         type="button"
@@ -967,9 +972,6 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                       </button>
                     )}
                   </div>
-                  {inUseOption?.supportsReasoning === false && config.effort !== 'auto' && (
-                    <p className={styles.note}>Este modelo não informa suporte a esforço, e o ajuste pode não ter efeito.</p>
-                  )}
                 </form>
               )}
 

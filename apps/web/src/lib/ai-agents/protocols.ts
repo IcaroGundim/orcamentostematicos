@@ -1,3 +1,4 @@
+import { groupByEffort } from '@/lib/ai-assistant/model-efforts';
 import type { AiAgentId, AiModelOption, AiReasoningEffort } from '@/lib/ai-assistant/types';
 
 /**
@@ -101,13 +102,14 @@ export function parseCodexModels(stdout: string): AiModelOption[] {
   }
 }
 
-/** Uma linha `id<TAB>nome` por modelo; o esforço já faz parte do id. */
+/** Uma linha `id<TAB>nome` por modelo e nível de esforço, que aqui viram um modelo só. */
 export function parseAntigravityModels(stdout: string): AiModelOption[] {
-  return stdout
+  const models = stdout
     .split(/\r?\n/)
     .map((line) => line.split('\t'))
     .filter(([id, label]) => label && /^[\w.:/-]+$/.test(id!))
     .map(([id, label]) => ({ id: id!, label: label!.trim(), supportsReasoning: false }));
+  return groupByEffort(models);
 }
 
 /* ── Argumentos ── */

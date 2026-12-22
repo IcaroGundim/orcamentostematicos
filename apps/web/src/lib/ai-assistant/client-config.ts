@@ -1,3 +1,4 @@
+import { withoutEffort } from './model-efforts';
 import {
   AI_AGENT_IDS,
   AI_PROVIDERS,
@@ -117,7 +118,12 @@ export function loadAssistantConfig(): AssistantClientConfig {
           typeof parsed.models?.openrouter === 'string' && parsed.models.openrouter.trim()
             ? parsed.models.openrouter.trim()
             : defaults.models.openrouter,
-        ...Object.fromEntries(AI_AGENT_IDS.map((id) => [id, savedModel(parsed.models?.[id]) ?? defaults.models[id]])),
+        ...Object.fromEntries(AI_AGENT_IDS.map((id) => [
+            id,
+            // Até 22/12/2026 cada nível de esforço do Antigravity era salvo como um modelo.
+            (id === 'antigravity-cli' ? withoutEffort(savedModel(parsed.models?.[id]) ?? '') || null : savedModel(parsed.models?.[id])) ??
+              defaults.models[id],
+          ])),
       } as Record<AiProviderId, string>,
       connectedAgents: AI_AGENT_IDS.filter((id) => Array.isArray(parsed.connectedAgents) && parsed.connectedAgents.includes(id)),
       effort: isReasoningEffort(parsed.effort) ? parsed.effort : defaults.effort,

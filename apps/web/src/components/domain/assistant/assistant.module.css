@@ -178,7 +178,6 @@
 .stop svg { width: 13px; height: 13px; fill: currentColor; }
 .stop { position: relative; }
 .stop::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; background: conic-gradient(var(--g) 0 28%, transparent 0); -webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(circle closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); pointer-events: none; }
-.note { font-size: 13px; color: var(--ink2); margin-top: 6px; }
 
 /* ── Esforço: pílula que enche de azul e fica roxa na chegada ao Máximo ── */
 .effort { display: flex; align-items: center; gap: 12px; font-size: 14px; flex: none; }
@@ -291,6 +290,8 @@
 .guide code { font: 600 30px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.04em; color: var(--gt); white-space: nowrap; user-select: all; }
 .guide .field { width: 100%; }
 .waiting { display: flex; align-items: center; gap: 10px; color: var(--gt); font-weight: 600; margin: 12px 0; }
+/* Mesma altura da caixa do código, para nada pular quando ela sai. */
+.checking { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--gt); font-weight: 600; }
 .guide details { margin: 12px 0; color: var(--ink2); }
 .guide summary { cursor: pointer; border-radius: 6px; }
 .guide details ul { list-style: disc; padding: 6px 0 0 20px; display: grid; gap: 4px; }

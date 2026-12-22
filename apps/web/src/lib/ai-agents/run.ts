@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { RunHarnessResult, ToolExecutionOutput } from '@/lib/ai-assistant/harness';
+import { effortFor } from '@/lib/ai-assistant/model-efforts';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
 import { serializeToolOutput } from '@/lib/ai-assistant/tool-output';
 import {
@@ -15,7 +16,7 @@ import {
   type ChatTurnMessage,
   type ToolTraceItem,
 } from '@/lib/ai-assistant/types';
-import { codexLimits, requireAccount } from './accounts';
+import { agentModels, codexLimits, requireAccount } from './accounts';
 import { openMcpServer } from './mcp-server';
 import { startProcess } from './process';
 import { buildInvocation, createOutputReader, explainFailure } from './protocols';
@@ -91,6 +92,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunHarnessResu
     think();
     const { bin, home } = await requireAccount(userId, agent);
     const codex = agent === 'codex-cli' ? await codexLimits(bin, home) : undefined;
+    // No Antigravity o nível faz parte do nome do modelo.
+    const efforts = agent === 'antigravity-cli' ? (await agentModels(userId, agent)).find((item) => item.id === options.model)?.efforts : undefined;
+    const model = efforts ? `${options.model}-${effortFor(efforts, options.effort)}` : options.model;
     mcp = await openMcpServer(options.tools, async (name, args) => {
       thought(true);
       calls += 1;
@@ -122,7 +126,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunHarnessResu
     runDir = path.join(/* turbopackIgnore: true */ home, 'perguntas', randomUUID());
     await mkdir(runDir, { recursive: true, mode: 0o700 });
     const invocation = buildInvocation(agent, {
-      model: options.model,
+      model,
       effort: options.effort,
       system: `${options.systemPrompt}\n\nAs consultas citadas acima estão no servidor MCP "orcamento" e podem aparecer com o prefixo mcp__orcamento__. Use somente elas. Não descreva o que vai fazer: consulte e entregue só a resposta final.`,
       prompt: transcript(options.messages),

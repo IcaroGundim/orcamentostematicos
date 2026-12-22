@@ -73,7 +73,7 @@ describe('leitura da resposta', () => {
     const step = (step_index: number, text_delta: string) => ({ event: 'step_update', step_update: { step_type: 'agent_response', step_index, text_delta } });
     const done = { event: 'result', result: { status: 'SUCCESS', response: 'x', usage: { input_tokens: 1, output_tokens: 1 } } };
     expect(read('antigravity-cli', [step(1, 'Vou '), step(1, 'ver.'), step(3, 'São '), step(3, '10.'), done])).toMatchObject({ messages: ['Vou ver.', 'São 10.'], finished: true });
-    expect(parseAntigravityModels('Fetching available models...\ngemini-x-high\tGemini X (High)\n').map((model) => model.id)).toEqual(['gemini-x-high']);
+    expect(parseAntigravityModels('Fetching available models...\ngemini-x-high\tGemini X (High)\n')).toEqual([{ id: 'gemini-x', label: 'Gemini X', efforts: ['high'] }]);
   });
 });
 

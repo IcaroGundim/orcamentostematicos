@@ -34,19 +34,26 @@ export function effortIndexAt(fraction: number): number {
   return Math.round(Math.min(1, Math.max(0, fraction)) * EFFORT_LAST_INDEX);
 }
 
+const ALL_LEVELS = AI_EFFORT_OPTIONS.map((_, index) => index);
+
+/** Dos níveis que o modelo tem, em ordem, o mais próximo do pedido. */
+export function nearestLevel(index: number, levels: number[]): number {
+  return levels.reduce((best, level) => (Math.abs(level - index) < Math.abs(best - index) ? level : best), levels[0] ?? 0);
+}
+
 /** Nível depois de uma tecla, ou `null` se a tecla não é do trilho. */
-export function effortIndexForKey(key: string, index: number): number | null {
+export function effortIndexForKey(key: string, index: number, levels: number[] = ALL_LEVELS): number | null {
   switch (key) {
     case 'ArrowRight':
     case 'ArrowUp':
-      return Math.min(EFFORT_LAST_INDEX, index + 1);
+      return levels.find((level) => level > index) ?? index;
     case 'ArrowLeft':
     case 'ArrowDown':
-      return Math.max(0, index - 1);
+      return levels.findLast((level) => level < index) ?? index;
     case 'Home':
-      return 0;
+      return levels[0] ?? 0;
     case 'End':
-      return EFFORT_LAST_INDEX;
+      return levels.at(-1) ?? 0;
     default:
       return null;
   }

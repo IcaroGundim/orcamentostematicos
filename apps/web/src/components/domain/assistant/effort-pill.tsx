@@ -6,6 +6,7 @@ import {
   effortIndex,
   effortIndexAt,
   effortIndexForKey,
+  nearestLevel,
   particleShare,
   particleSpeed,
   purpleShare,
@@ -82,6 +83,8 @@ function drawFrame(track: HTMLElement, canvas: HTMLCanvasElement, motion: Motion
 export interface EffortPillProps {
   value: AiReasoningEffort;
   onChange: (next: AiReasoningEffort) => void;
+  /** Níveis do modelo em uso; sem isto, todos. */
+  efforts?: AiReasoningEffort[];
   /** Na tela agora. Fora dela a animação para e não gasta nada. */
   active: boolean;
   disabled?: boolean;
@@ -91,16 +94,17 @@ export interface EffortPillProps {
  * Esforço de raciocínio. A bola acompanha o ponteiro e encaixa no nível mais próximo ao
  * soltar — só aí a mudança vale, para o arraste não gravar cada parada do caminho.
  */
-export function EffortPill({ value, onChange, active, disabled = false }: EffortPillProps) {
+export function EffortPill({ value, onChange, efforts, active, disabled = false }: EffortPillProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const motionRef = useRef<Motion | null>(null);
   /** Posição do ponteiro durante o arraste; `null` em repouso. */
   const [drag, setDrag] = useState<number | null>(null);
 
+  const levels = AI_EFFORT_OPTIONS.flatMap((item, i) => (!efforts || item.id === 'auto' || efforts.includes(item.id) ? [i] : []));
   const goal = drag ?? effortIndex(value) / EFFORT_LAST_INDEX;
   const goalRef = useRef({ goal, dragging: false });
-  const index = effortIndexAt(goal);
+  const index = nearestLevel(effortIndexAt(goal), levels);
   const option = AI_EFFORT_OPTIONS[index]!;
 
   useEffect(() => {
@@ -142,7 +146,7 @@ export function EffortPill({ value, onChange, active, disabled = false }: Effort
   }
 
   function commit(next: number) {
-    const id = AI_EFFORT_OPTIONS[next]!.id;
+    const id = AI_EFFORT_OPTIONS[nearestLevel(next, levels)]!.id;
     if (id !== value) onChange(id);
   }
 
@@ -155,7 +159,7 @@ export function EffortPill({ value, onChange, active, disabled = false }: Effort
         tabIndex={disabled ? -1 : 0}
         aria-label="Esforço de raciocínio"
         aria-valuemin={0}
-        aria-valuemax={EFFORT_LAST_INDEX}
+        aria-valuemax={levels.at(-1)}
         aria-valuenow={index}
         aria-valuetext={`${option.label}. ${option.description}`}
         aria-disabled={disabled || undefined}
@@ -175,7 +179,7 @@ export function EffortPill({ value, onChange, active, disabled = false }: Effort
         }}
         onPointerCancel={() => setDrag(null)}
         onKeyDown={(event) => {
-          const next = disabled ? null : effortIndexForKey(event.key, effortIndex(value));
+          const next = disabled ? null : effortIndexForKey(event.key, effortIndex(value), levels);
           if (next === null) return;
           event.preventDefault();
           commit(next);
