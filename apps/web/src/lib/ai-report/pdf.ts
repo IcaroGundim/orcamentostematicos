@@ -50,6 +50,9 @@ export async function reportPdf(report: Report): Promise<{ file: Buffer; pages: 
       copyFile(path.join(process.cwd(), 'assets', 'report-brasao.png'), path.join(dir, 'brasao.png')),
       ...parts.flatMap((part) => (part.type === 'chart' ? [part.spec] : [])).map((spec, i) => writeFile(path.join(dir, `grafico-${i + 1}.png`), chartImage(spec).png)),
     ]);
+    // O hyperref carrega a `pzdr` ao abrir, para um recurso que não usamos, e ela não vem no
+    // LaTeX básico do Ubuntu. O apelido evita instalar mais um pacote de fontes no servidor.
+    await writeFile(path.join(dir, 'texfonts.map'), 'cmr10 pzdr\n');
     for (const plainMath of [false, true]) {
       await writeFile(path.join(dir, 'relatorio.tex'), latexDocument(report, parts, { drawable, fonts: FONT_FILES, plainMath }));
       let result = await run(dir);
