@@ -58,6 +58,7 @@ import {
 import { describeQuery } from '@/lib/ai-assistant/query-label';
 import { applyProgress, firstSteps, formatDuration } from '@/lib/ai-assistant/work-log';
 import { api, apiResponse } from '@/lib/api';
+import { CHART_TOOL } from '@/lib/ai-assistant/chart-book';
 import { AnswerBody } from './answer-body';
 import { AssistantSettings } from './assistant-settings';
 import styles from './assistant.module.css';
@@ -135,7 +136,10 @@ function Swap({ notice, onPick }: { notice: SwitchNotice | { kind: 'next'; to: s
   );
 }
 
-function Source({ trace }: { trace: ToolTraceItem[] }) {
+function Source({ trace: all }: { trace: ToolTraceItem[] }) {
+  // Montar um gráfico não é consultar uma base.
+  const trace = all.filter((item) => item.name !== CHART_TOOL);
+  if (trace.length === 0) return null;
   const names = [...new Set(trace.map((item) => item.label))];
   return (
     <details className={styles.source}>
@@ -228,6 +232,12 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const zoom = CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === config.fontSize)?.zoom ?? 1;
 
   /* ── Configuração ── */
+  /** Pergunta pronta vinda de um gráfico: entra no campo, sem apagar o que já estava escrito, e a pessoa envia. */
+  const suggest = useCallback((question: string) => {
+    setInput((current) => (current.trim() ? `${current.trimEnd()}\n${question}` : question));
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const change = useCallback((update: (config: AssistantClientConfig) => AssistantClientConfig) => {
     const next = update(loadAssistantConfig());
     saveAssistantConfig(next);
@@ -835,11 +845,9 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                             <h2 className={turn.question.length > 160 ? styles.long : undefined}>{turn.question}</h2>
                             {turn.answer ? (
                               <>
-                                <AnswerBody content={turn.answer.content} />
+                                <AnswerBody content={turn.answer.content} name={turn.question} onAsk={suggest} />
                                 <div className={styles.meta}>
-                                  {config.showToolTrace && turn.answer.trace.length > 0 && (
-                                    <Source trace={turn.answer.trace} />
-                                  )}
+                                  {config.showToolTrace && <Source trace={turn.answer.trace} />}
                                   <span>
                                   Respondido por {turn.answer.model.label}
                                   {turn.work?.tookMs !== undefined && ` em ${formatDuration(turn.work.tookMs)}`}

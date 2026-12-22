@@ -8,6 +8,8 @@
 import { PROCUREMENT_SITUATIONS, PROCUREMENT_TYPES } from '@/lib/procurement';
 import { SUPPLIER_SORTS } from '@/lib/procurement-suppliers';
 import { REVENUE_CATEGORIES } from '@/lib/revenue';
+import { CHART_TOOL } from './chart-book';
+import { CHART_KINDS, VALUE_FORMATS } from './chart-spec';
 import { EXECUTION_DIMENSIONS, EXECUTION_SORTS } from './execution-query';
 import type { AssistantToolDefinition, JsonSchemaProperty } from './types';
 
@@ -255,6 +257,55 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         limit: integer('Registros devolvidos (padrão 12, máximo 40).'),
       },
       required: ['name'],
+    },
+  },
+  {
+    name: CHART_TOOL,
+    label: 'Gráfico',
+    description:
+      'Monta um gráfico na resposta com números que você já consultou. Devolve um marcador para pôr no texto. Não consulta dados: chame depois das consultas, e peça todos os gráficos da resposta na mesma rodada.',
+    parameters: {
+      type: 'object',
+      properties: {
+        chart: choice(
+          CHART_KINDS,
+          'line = evolução no tempo; area = evolução de um total; bar = colunas, poucas categorias; horizontal = ranking ou nomes longos; stacked = composição de vários totais; pie = partes de um todo, até 6 fatias; scatter = relação entre duas medidas; curve = curva de x e y numéricos (função matemática, projeção).',
+        ),
+        title: text('Título com o assunto, o recorte e o período.'),
+        subtitle: text('Complemento curto do título (opcional).'),
+        valueFormat: choice(VALUE_FORMATS, 'Unidade dos valores. Percentual em pontos: 45.2 para 45,2%.'),
+        labels: {
+          type: 'array',
+          description: 'Categorias ou períodos, na ordem de leitura. Em scatter, o nome de cada ponto (opcional, só com uma série).',
+          items: text('Nome da categoria.'),
+        },
+        series: {
+          type: 'array',
+          description: 'Até 8 séries. Todas na mesma unidade: medidas de escalas diferentes vão em gráficos separados.',
+          items: {
+            type: 'object',
+            description: 'Uma série.',
+            properties: {
+              name: text('Nome da série, como na legenda.'),
+              values: {
+                type: 'array',
+                description: 'Um número por item de labels, inteiro, sem arredondar e sem texto (1234567.89). null onde não há dado.',
+                items: { type: 'number', description: 'Valor.' },
+              },
+              x: {
+                type: 'array',
+                description: 'Só em scatter e curve: a posição horizontal de cada valor.',
+                items: { type: 'number', description: 'Posição.' },
+              },
+            },
+            required: ['name', 'values'],
+          },
+        },
+        xLabel: text('O que está no eixo horizontal (opcional).'),
+        yLabel: text('O que está no eixo vertical (opcional).'),
+        footnote: text('Fonte e data de referência dos números (ex.: "QDD 2026, acumulado até novembro").'),
+      },
+      required: ['chart', 'title', 'valueFormat', 'series'],
     },
   },
 ];

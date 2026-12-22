@@ -2,6 +2,7 @@
 
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { copyText } from '@/lib/export-utils';
 import { labOf } from '@/lib/ai-assistant/model-lab';
 import { AI_PROVIDERS, type AgentAccountDto, type AiAgentId } from '@/lib/ai-assistant/types';
 import styles from './assistant.module.css';
@@ -15,22 +16,6 @@ const HINTS: Record<AiAgentId, string> = {
   'claude-cli': 'Com a conta que você já usa no Claude',
   'antigravity-cli': 'Com a sua conta do Google',
 };
-
-/** Área de transferência do navegador, com o jeito antigo de reserva: o novo só existe em HTTPS. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const field = document.createElement('textarea');
-    field.value = text;
-    document.body.append(field);
-    field.select();
-    const copied = document.execCommand('copy');
-    field.remove();
-    return copied;
-  }
-}
 
 export interface ConnectStartProps {
   accounts: AgentAccountDto[];

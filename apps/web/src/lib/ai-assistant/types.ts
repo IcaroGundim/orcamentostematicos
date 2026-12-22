@@ -348,6 +348,9 @@ export interface JsonSchemaProperty {
   description: string;
   enum?: string[];
   items?: JsonSchemaProperty;
+  /** Só em `object`. */
+  properties?: Record<string, JsonSchemaProperty>;
+  required?: string[];
 }
 
 export interface ToolJsonSchema {

@@ -1,5 +1,6 @@
 /** O que cada consulta procura, em português, para quem acompanha o assistente (puro). */
 
+import { CHART_KIND_LABELS } from './chart-spec';
 import { PROCUREMENT_SITUATION_LABELS, PROCUREMENT_TYPE_META } from '@/lib/procurement';
 import { REVENUE_CATEGORIES } from '@/lib/revenue';
 
@@ -47,6 +48,8 @@ const on = (label: string) => (value: string) => (value === 'true' ? label : nul
  * aparece: melhor calar do que mostrar nome de parâmetro em inglês.
  */
 const PARTS: Array<[key: string, describe: (value: string, args: Record<string, unknown>) => string | null]> = [
+  ['chart', lookup(CHART_KIND_LABELS)],
+  ['title', (value) => value],
   ['query', searched],
   ['text', searched],
   ['search', searched],

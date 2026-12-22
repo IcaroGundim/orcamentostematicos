@@ -7,6 +7,7 @@ import {
   buildBudgetSystemPrompt,
   createBudgetToolExecutor,
 } from '@/lib/ai-assistant/budget-tools';
+import { createChartBook } from '@/lib/ai-assistant/chart-book';
 import { eventStreamResponse } from '@/lib/ai-assistant/event-stream';
 import { runAssistantHarness } from '@/lib/ai-assistant/harness';
 import { loadModelCatalog } from '@/lib/ai-assistant/model-catalog';
@@ -79,7 +80,8 @@ export async function POST(req: NextRequest) {
     try {
       const defaultYear = parsed.data.year ?? (await getCurrentYear());
       const systemPrompt = buildBudgetSystemPrompt(defaultYear, customInstructions, todayInRioBranco());
-      const executeTool = createBudgetToolExecutor({ user: user!, defaultYear });
+      const charts = createChartBook();
+      const executeTool = createBudgetToolExecutor({ user: user!, defaultYear, charts });
 
       if (isAgent(provider)) {
         const result = await runAgent({
@@ -96,7 +98,7 @@ export async function POST(req: NextRequest) {
         });
         const models = await agentModels(user!.id, provider).catch(() => []);
         const response: AssistantChatResponse = {
-          reply: result.reply,
+          reply: charts.finish(result.reply),
           toolTrace: result.toolTrace,
           usage: result.usage,
           provider,
@@ -137,7 +139,7 @@ export async function POST(req: NextRequest) {
       });
 
       const response: AssistantChatResponse = {
-        reply: result.reply,
+        reply: charts.finish(result.reply),
         toolTrace: result.toolTrace,
         usage: result.usage,
         provider,

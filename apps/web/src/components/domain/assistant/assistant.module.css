@@ -108,6 +108,53 @@
 .table tbody tr:last-child td:first-child { border-bottom-left-radius: 14px; }
 .table tbody tr:last-child td:last-child { border-bottom-right-radius: 14px; }
 
+.answer pre.code { max-width: none; margin: 12px 0; padding: 12px 16px; border-radius: 16px; background: var(--c); overflow-x: auto; overflow-wrap: normal; font-size: 13px; line-height: 1.5; }
+.answer .code code { padding: 0; background: none; font-size: inherit; }
+.answer .formula { max-width: none; margin: 14px 0; padding: 4px 0; overflow: auto hidden; overflow-wrap: normal; scrollbar-width: thin; }
+.answer .formula :global(.katex-display) { margin: 0; text-align: left; }
+.answer .formula :global(.katex-display > .katex) { text-align: left; }
+.answer :global(.katex), .answer :global(.katex) * { box-sizing: content-box; }
+
+/* ── Gráficos e tabelas, com a exportação embaixo ── */
+.answer .visual { max-width: 720px; margin: 18px 0 16px; }
+.visual .table { margin: 0; }
+.chart { position: relative; }
+.chart > svg { user-select: none; -webkit-user-select: none; }
+.chart > svg[data-zooms='true'] { cursor: crosshair; }
+.answer .chart > svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; font-variant-numeric: tabular-nums; }
+.chart > svg:focus-visible { outline-offset: 6px; border-radius: 6px; }
+.tip { position: absolute; left: 0; z-index: 2; width: max-content; max-width: min(240px, 60%); padding: 8px 12px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 12.5px; line-height: 1.4; pointer-events: none; font-variant-numeric: tabular-nums; }
+.tip b { display: block; font-weight: 500; color: var(--m); }
+.answer .tip p { margin: 2px 0 0; padding-left: 16px; position: relative; }
+.tip i { position: absolute; left: 0; top: 0.6em; width: 10px; height: 3px; border-radius: 2px; }
+.tip span { color: var(--m); }
+.tip[data-pinned='true'] { pointer-events: auto; }
+.tipActions { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; }
+.tipActions button { font-weight: 600; color: #fff; border-radius: 6px; text-decoration: underline; text-underline-offset: 3px; }
+.tipActions button:focus-visible { outline-color: #fff; }
+.views { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 -10px; font-size: 13px; }
+.views button { padding: 4px 10px; border-radius: 10px; color: var(--ink2); }
+.views button:hover { background: var(--p); color: var(--gt); }
+.views button[aria-pressed='true'] { background: var(--p); color: var(--gt); font-weight: 600; }
+.answer .hint { margin: 6px 0 0; font-size: 13px; color: var(--ink2); }
+.filter { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--ink2); }
+.filter input { flex: 0 1 240px; padding: 7px 12px; border: 0; border-radius: 12px; background: var(--c); font-size: 14px; }
+.table th button { font-weight: inherit; border-radius: 6px; }
+.table .number button { text-align: right; }
+.table th button:hover:enabled { color: var(--gt); text-decoration: underline; text-underline-offset: 3px; }
+.table th[aria-sort] button { color: var(--gt); font-weight: 600; }
+.answer .copyFigure { max-width: none; margin: 12px 0; }
+.copyFigure .formula, .copyFigure pre.code { margin: 0; }
+.srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.visualBar { margin-top: 8px; font-size: 13px; color: var(--ink2); }
+.visualBar > div { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.visual > .visualBar + .table { margin-top: 10px; }
+.exports { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 8px 0 0; padding: 10px 14px; border-radius: 16px; background: var(--c); }
+.exports dt { padding: 4px 0; }
+.exports dd { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; }
+.exports button { padding: 4px 10px; border-radius: 10px; font-weight: 600; color: var(--gt); }
+.exports button:hover { background: #fff; }
+
 .meta { font-size: 13px; color: var(--ink2); display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .source summary { cursor: pointer; list-style: none; border-radius: 6px; }
 .source summary::-webkit-details-marker { display: none; }

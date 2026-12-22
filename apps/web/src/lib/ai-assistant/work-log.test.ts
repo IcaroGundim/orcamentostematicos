@@ -111,7 +111,7 @@ describe('describeQuery', () => {
   });
 
   it('traduz todo valor fechado que o modelo pode mandar', () => {
-    const silent = new Set(['sortBy', 'order']);
+    const silent = new Set(['sortBy', 'order', 'valueFormat']);
     for (const tool of BUDGET_ASSISTANT_TOOLS) {
       for (const [key, property] of Object.entries(tool.parameters.properties)) {
         if (silent.has(key)) continue;

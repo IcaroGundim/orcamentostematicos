@@ -51,7 +51,8 @@ export interface RunHarnessResult {
   usage: AssistantUsage;
 }
 
-const DEFAULT_MAX_STEPS = 8;
+/** Consultas, uma rodada de gráficos, uma de correção e a conclusão. */
+const DEFAULT_MAX_STEPS = 10;
 const DEFAULT_MAX_TOOL_PAYLOAD_CHARS = 24_000;
 /** O andamento sai aos poucos e quem pergunta pode parar: dá para esperar o esforço máximo. */
 const DEFAULT_TIME_BUDGET_MS = 240_000;
@@ -62,7 +63,7 @@ const finalCallReserve = (budget: number) => Math.min(60_000, Math.max(30_000, b
 const MIN_QUERY_CALL_MS = 12_000;
 
 const FINAL_STEP_NOTE =
-  '[Aviso do sistema] O limite de consultas foi atingido. Responda agora à pergunta com os dados já consultados e diga o que ficou sem verificar.';
+  '[Aviso do sistema] O limite de consultas foi atingido. Responda agora à pergunta com os dados já consultados e diga o que ficou sem verificar. Para gráfico já criado, use o marcador dele; para um novo, escreva um bloco ```chart com o JSON que create_chart receberia.';
 
 /** JSON com chaves ordenadas: `{a,b}` e `{b,a}` são a mesma consulta. */
 function callKey(call: HarnessToolCall): string {
