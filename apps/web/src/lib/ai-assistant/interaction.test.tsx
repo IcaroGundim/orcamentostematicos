@@ -47,6 +47,15 @@ describe('mudar o gráfico na tela', () => {
     expect(chart({ valueFormat: 'numero' }).valueFormat).toBe('numero');
   });
 
+  it('poucos anos abrem em colunas; meses e séries longas, em linhas', () => {
+    const kind = (labels: string[], type = 'line') =>
+      initialView(chart({ chart: type, labels, series: [{ name: 'x', values: labels.map((_, i) => i + 1) }] })).kind;
+    expect(kind(['2022', '2023', '2024', '2025', '2026*'])).toBe('bar');
+    expect(kind(['jan', 'fev', 'mar'])).toBe('line');
+    expect(kind(['2020', '2021', '2022', '2023', '2024', '2025', '2026'])).toBe('line');
+    expect(kind(['2024', '2025'], 'area')).toBe('area');
+  });
+
   it('ocultar "Demais" tira da planilha tudo o que ele juntava', () => {
     const labels = Array.from({ length: 12 }, (_, i) => `n${i}`);
     const pie = chart({ chart: 'pie', labels, series: [{ name: 'x', values: labels.map((_, i) => 12 - i) }] });

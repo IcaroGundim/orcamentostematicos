@@ -441,7 +441,7 @@ export function ChartFigure({ spec, onAsk }: { spec: ChartSpec; onAsk?: (questio
   const written = writtenTable(viewed.spec);
   const exported = forExport(viewed, view);
   const zooms = drawing !== null && (drawing.seek === 'x' || drawing.seek === 'xy') && !view.sorted && hits.length > 3;
-  const changed = view.kind !== spec.chart || view.hidden.length > 0 || view.sorted || view.range !== null;
+  const changed = view.kind !== initialView(spec).kind || view.hidden.length > 0 || view.sorted || view.range !== null;
 
   // O que não coube em pé já aparece deitado: oferecer os dois seria um botão sem efeito.
   const kinds = otherKinds(spec).filter((kind) => !(kind === 'bar' && view.kind === 'bar' && drawing?.shape === 'horizontal'));

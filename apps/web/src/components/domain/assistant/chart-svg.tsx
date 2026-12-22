@@ -283,6 +283,12 @@ function drawUpright(frame: Frame): Body | null {
 
   const groups = stacked ? 1 : series.length;
   const bar = Math.min(BAR, (band * 0.76 - (groups - 1) * GAP) / groups);
+  // Colunas irmãs se afastam o bastante para cada uma levar o seu número, quando há espaço.
+  const capWidth =
+    bars && groups > 1 && labels.length <= 12
+      ? Math.max(0, ...series.flatMap((item) => item.values.map((value) => (value === null ? 0 : textWidth(shortValue(value, valueFormat), 12, font, 600)))))
+      : 0;
+  const gap = capWidth > bar + GAP && groups * (capWidth + 2) <= band * 0.76 ? capWidth + 2 - bar : GAP;
   const widest = Math.max(...labels.map((item) => textWidth(item, 12, font)));
   const wrapped = labels.map((item) => wrapText(item, band - 6, 12, font, 2));
   const fits = labels.every((item, i) => wrapped[i]!.join(' ') === item);
@@ -308,13 +314,13 @@ function drawUpright(frame: Frame): Body | null {
         if (up && !down) caps.push({ x: x(i), value: up, room: band - 6, at: y(up) });
         return;
       }
-      const start = x(i) - (groups * bar + (groups - 1) * GAP) / 2;
+      const start = x(i) - (groups * bar + (groups - 1) * gap) / 2;
       series.forEach((item, s) => {
         const value = item.values[i];
         if (value === null || value === undefined) return;
-        const across = start + s * (bar + GAP);
+        const across = start + s * (bar + gap);
         if (value) nodes.push(<path key={`b${i}-${s}`} d={barPath(base, y(value), across, bar, true)} fill={paint[s]!.color} {...paint[s]!.own} />);
-        caps.push({ x: across + bar / 2, value, room: groups === 1 ? band - 6 : bar + GAP, at: y(value) });
+        caps.push({ x: across + bar / 2, value, room: groups === 1 ? band - 6 : bar + gap, at: y(value) });
       });
     });
     if (labels.length <= 12 && caps.every((cap) => textWidth(shortValue(cap.value, valueFormat), 12, font, 600) <= cap.room)) {

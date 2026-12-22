@@ -54,7 +54,21 @@ export function pieSlices(spec: ChartSpec) {
   return slices;
 }
 
-export const initialView = (spec: ChartSpec): ChartView => ({ kind: spec.chart, hidden: [], sorted: false, range: null });
+const FEW_YEARS = 6;
+
+/**
+ * Poucos anos se comparam melhor em colunas, mesmo que a IA tenha mandado linhas (pedido do
+ * usuário em 2026-12-22). Meses e séries longas seguem em linhas.
+ */
+const opensInColumns = (spec: ChartSpec) =>
+  spec.chart === 'line' && spec.labels.length <= FEW_YEARS && spec.labels.every((label) => /^\d{4}\*?$/.test(label.trim()));
+
+export const initialView = (spec: ChartSpec): ChartView => ({
+  kind: opensInColumns(spec) ? 'bar' : spec.chart,
+  hidden: [],
+  sorted: false,
+  range: null,
+});
 
 const pick = (spec: ChartSpec, order: number[]): ChartSpec => ({
   ...spec,
