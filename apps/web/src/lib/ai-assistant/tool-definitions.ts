@@ -22,7 +22,8 @@ import {
   POWER_CODES,
   SITUATIONS,
 } from './payroll-options';
-import { REPORT_FORMATS, REPORT_TOOL } from './report-format';
+import { EDIT_ACTIONS } from './report-edit';
+import { REPORT_EDIT_TOOL, REPORT_FORMATS, REPORT_READ_TOOL, REPORT_TOOL } from './report-format';
 import { EXECUTION_DIMENSIONS, EXECUTION_SORTS } from './execution-query';
 import type { AssistantToolDefinition, JsonSchemaProperty } from './types';
 
@@ -386,11 +387,12 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         footnote: text('Fonte e data de referência dos números (ex.: "QDD 2026, acumulado até novembro").'),
         palette: choice(
           PALETTE_IDS,
-          'Cores do gráfico (opcional; sem ela o sistema varia sozinho): variada = tons bem diferentes, para muitas séries; oceano = azuis; floresta = verdes, para meio ambiente; terra = tons quentes; ipe = roxo, amarelo e rosa; vibrante = cores fortes.',
+          'Paleta pronta de 12 tons; completa as cores que faltarem em colors. Azuis e águas: oceano, rio, igarape, noite. Verdes: floresta, seringueira, vitoria_regia, jardim. Quentes: terra, buriti, castanha, barro, guarana, pupunha, cupuacu. Roxos e rosas: ipe, acai, orquidea, jambo, entardecer. Contrastantes: variada, vibrante, arara, tucano.',
         ),
         colors: {
           type: 'array',
-          description: 'Só quando a pessoa pedir uma cor específica: um código #rrggbb por série (na pizza, por item de labels), na mesma ordem.',
+          description:
+            'As cores que você escolher, qualquer #rrggbb: uma por série (na pizza, por item de labels), na mesma ordem. Combine com o assunto, separe bem as vizinhas e evite tons quase brancos; o sistema ajusta a que não se distinguir.',
           items: text('Cor em #rrggbb.'),
         },
       },
@@ -401,7 +403,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     name: REPORT_TOOL,
     label: 'Relatório',
     description:
-      'Monta um relatório para baixar em Word e PDF. Use SOMENTE quando a pessoa pedir expressamente um relatório, documento, Word ou PDF; qualquer outra pergunta é respondida na conversa. Chame por último, depois das consultas e dos gráficos, com o texto completo. Chamar de novo substitui o anterior.',
+      'Monta um relatório para baixar em Word e PDF. Use SOMENTE quando a pessoa pedir expressamente um relatório, documento, Word ou PDF; qualquer outra pergunta é respondida na conversa. Chame por último, depois das consultas e dos gráficos, com o texto completo. Para mudar um relatório que já existe, use edit_report.',
     parameters: {
       type: 'object',
       properties: {
@@ -417,6 +419,52 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         ),
       },
       required: ['title', 'body'],
+    },
+  },
+  {
+    name: REPORT_READ_TOOL,
+    label: 'Leitura do relatório',
+    description:
+      'O texto atual do relatório aberto na conversa, em Markdown, com um marcador [[grafico:N]] no lugar de cada gráfico. Use antes de edit_report, para copiar os trechos como estão.',
+    parameters: {
+      type: 'object',
+      properties: {
+        section: text('Só uma seção, pelo título ou número (ex.: "2.1"). Omitido: o relatório inteiro.'),
+        part: integer('Parte do texto, quando ele vier dividido.'),
+      },
+    },
+  },
+  {
+    name: REPORT_EDIT_TOOL,
+    label: 'Edição do relatório',
+    description:
+      'Muda trechos do relatório aberto na conversa e entrega a versão nova em PDF e Word. O que não for citado fica idêntico: nunca reenvie o texto inteiro. Mande todas as mudanças numa chamada só; elas valem na ordem, e se uma falhar nenhuma é feita.',
+    parameters: {
+      type: 'object',
+      properties: {
+        edits: {
+          type: 'array',
+          description: 'As mudanças, na ordem.',
+          items: {
+            type: 'object',
+            description: 'Uma mudança.',
+            properties: {
+              action: choice(
+                EDIT_ACTIONS,
+                'replace_text = troca o trecho find por text (vazio apaga); replace_section = reescreve o conteúdo de section, subseções inclusive; insert_section = acrescenta uma seção depois de section, ou no fim; delete_section = tira a seção. Para uma palavra, número, frase ou gráfico, prefira replace_text.',
+              ),
+              section: text('Seção, pelo título ou número. Em insert_section, a que vem antes da nova.'),
+              find: text('Só em replace_text: o trecho atual, copiado de read_report, longo o bastante para ser único.'),
+              all: flag('Só em replace_text: troca todas as ocorrências.'),
+              text: text('O texto novo, em Markdown. Em insert_section, começa pelo título ("## " ou "### ").'),
+            },
+            required: ['action'],
+          },
+        },
+        title: text('Novo título da capa, se for mudar.'),
+        subtitle: text('Nova linha de apoio da capa, se for mudar.'),
+        formats: { type: 'array', description: 'Formato a acrescentar, se pedirem.', items: choice(REPORT_FORMATS, 'Formato.') },
+      },
     },
   },
 ];

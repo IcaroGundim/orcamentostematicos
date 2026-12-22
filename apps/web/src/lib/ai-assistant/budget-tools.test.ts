@@ -284,7 +284,8 @@ describe('demais bases', () => {
 describe('definições', () => {
   it('toda consulta anunciada ao modelo existe no executor', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const reports = { create: async () => ({ data: {} }), finish: (reply: string) => ({ reply }) };
+    const done = async () => ({ data: {} });
+    const reports = { create: done, read: done, edit: done, brief: () => null, finish: (reply: string) => ({ reply }) };
     const execute = createBudgetToolExecutor({ user, defaultYear: 2026, reports });
     for (const tool of BUDGET_ASSISTANT_TOOLS) {
       const result = await execute(tool.name, {}).catch(() => null);

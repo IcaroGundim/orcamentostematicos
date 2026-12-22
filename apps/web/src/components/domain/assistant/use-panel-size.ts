@@ -14,6 +14,9 @@ export type PanelEdge = 'left' | 'top' | 'corner';
 const STORAGE_KEY = 'otac-ai-assistant-panel-size';
 const DEFAULT: PanelSize = { width: 430, height: 640 };
 const EXPANDED: PanelSize = { width: 900, height: 780 };
+/** Com um documento ao lado, a janela cresce para os dois caberem. */
+const WITH_DOCUMENT: PanelSize = { width: 1280, height: 860 };
+const DOCUMENT_EXPANDED: PanelSize = { width: 1800, height: 1300 };
 const MIN: PanelSize = { width: 360, height: 420 };
 /** Folga até as bordas da janela do navegador, dos dois lados. */
 const MARGIN = 48;
@@ -38,17 +41,21 @@ function saved(): PanelSize {
 /**
  * Tamanho da janela: puxa pela borda, amplia com um botão e fica guardado no navegador.
  * Ela abre a partir do botão (`spot`) e se afasta dele só o que precisa para caber na tela.
+ * Com um documento aberto (`beside`) vale outro tamanho, que não é guardado: ao fechar, volta o anterior.
  */
-export function usePanelSize(spot: Spot) {
+export function usePanelSize(spot: Spot, beside: boolean) {
   /** Canto de baixo à direita, preso enquanto se puxa uma borda: sem isso a janela andaria junto. */
   const [held, setHeld] = useState<Spot | null>(null);
   /** O que a pessoa escolheu; o que cabe na tela é calculado à parte, para voltar ao aumentar a janela. */
-  const [wanted, setWanted] = useState(DEFAULT);
+  const [alone, setAlone] = useState(DEFAULT);
+  const [shared, setShared] = useState(WITH_DOCUMENT);
+  const wanted = beside ? shared : alone;
   const [size, setSize] = useState(DEFAULT);
   const [dragging, setDragging] = useState(false);
   const before = useRef<PanelSize | null>(null);
 
-  useEffect(() => setWanted(saved()), []);
+  useEffect(() => setAlone(saved()), []);
+  useEffect(() => setHeld(null), [beside]);
   useEffect(() => {
     const fit = () => setSize(clamp(wanted));
     fit();
@@ -73,20 +80,22 @@ export function usePanelSize(spot: Spot) {
     });
 
   const keep = useCallback((next: PanelSize) => {
-    setWanted(next);
+    if (beside) return setShared(next);
+    setAlone(next);
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
       // sem armazenamento, o tamanho vale até recarregar
     }
-  }, []);
+  }, [beside]);
 
-  const expanded = wanted.width >= EXPANDED.width;
+  const [normal, large] = beside ? [WITH_DOCUMENT, DOCUMENT_EXPANDED] : [DEFAULT, EXPANDED];
+  const expanded = wanted.width >= large.width;
 
   function toggle() {
     setHeld(null);
-    if (!expanded) before.current = wanted;
-    keep(expanded ? (before.current ?? DEFAULT) : EXPANDED);
+    if (!expanded && !beside) before.current = wanted;
+    keep(expanded ? ((!beside && before.current) || normal) : large);
   }
 
   /** O canto de baixo à direita fica preso: puxar para a esquerda ou para cima aumenta. */
@@ -125,7 +134,7 @@ export function usePanelSize(spot: Spot) {
 
   function reset() {
     setHeld(null);
-    keep(DEFAULT);
+    keep(normal);
   }
 
   return { size, place: held ?? spot, dragging, expanded, toggle, startDrag, resizeByKey, reset, release: () => setHeld(null) };

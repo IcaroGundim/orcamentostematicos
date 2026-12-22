@@ -14,6 +14,8 @@ type Json = Record<string, unknown>;
 export interface ToolReply {
   content: string;
   isError: boolean;
+  /** Imagens em base64, devolvidas junto com o texto. */
+  images?: Array<{ data: string; mimeType: string }>;
 }
 
 const MAX_BODY = 1_000_000;
@@ -51,10 +53,11 @@ async function answer(
       });
     case 'tools/call': {
       const name = String(params.name ?? '');
-      const reply = tools.some((tool) => tool.name === name)
+      const reply: ToolReply = tools.some((tool) => tool.name === name)
         ? await call(name, isObject(params.arguments) ? params.arguments : {})
         : { content: `Ferramenta desconhecida: ${name}.`, isError: true };
-      return result({ content: [{ type: 'text', text: reply.content }], isError: reply.isError });
+      const images = (reply.images ?? []).map((image) => ({ type: 'image', ...image }));
+      return result({ content: [{ type: 'text', text: reply.content }, ...images], isError: reply.isError });
     }
     default:
       return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };

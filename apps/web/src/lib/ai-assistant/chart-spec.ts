@@ -43,7 +43,7 @@ export interface ChartSpec {
   yLabel?: string;
   footnote?: string;
   palette?: PaletteId;
-  /** Cores pedidas, uma por série (na pizza, uma por fatia, na ordem de `labels`); o que faltar vem da paleta. */
+  /** Cores escolhidas pela IA, uma por série (na pizza, uma por fatia, na ordem de `labels`); o que faltar vem da paleta. */
   colors?: Array<string | null>;
 }
 

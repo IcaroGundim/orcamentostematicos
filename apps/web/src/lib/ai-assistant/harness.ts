@@ -1,5 +1,6 @@
 import { AiProviderError, callAiProvider, type ProviderCallInput } from './providers';
 import { isFreeModelId } from './model-fallback';
+import { REPORT_READ_TOOL } from './report-format';
 import { REPORT_MARK, visibleArgs } from './report-spec';
 import { serializeToolOutput } from './tool-output';
 import type {
@@ -65,7 +66,7 @@ const MIN_QUERY_CALL_MS = 12_000;
 
 const FINAL_STEP_NOTE =
   '[Aviso do sistema] O limite de consultas foi atingido. Responda agora à pergunta com os dados já consultados e diga o que ficou sem verificar. Para gráfico já criado, use o marcador dele; para um novo, escreva um bloco ```chart com o JSON que create_chart receberia. ' +
-  `Se a pessoa pediu um relatório e ele ainda não foi criado, escreva a linha ${REPORT_MARK} e, abaixo dela, "# Título" e o texto completo do relatório: o sistema o transforma em documento.`;
+  `Se a pessoa pediu mudança num relatório que já existe e ela não foi feita, diga isso. Se pediu um relatório novo e ele ainda não foi criado, escreva a linha ${REPORT_MARK} e, abaixo dela, "# Título" e o texto completo do relatório: o sistema o transforma em documento.`;
 
 /** JSON com chaves ordenadas: `{a,b}` e `{b,a}` são a mesma consulta. */
 function callKey(call: HarnessToolCall): string {
@@ -89,6 +90,7 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
   const history: HarnessMessage[] = options.messages.map((m) => ({
     role: m.role,
     content: m.content,
+    ...(m.images ? { images: m.images } : {}),
   }));
 
   const toolTrace: ToolTraceItem[] = [];
@@ -111,7 +113,8 @@ export async function runAssistantHarness(options: RunHarnessOptions): Promise<R
     };
 
     const key = callKey(call);
-    if (answered.has(key)) {
+    // O relatório muda entre uma leitura e outra.
+    if (answered.has(key) && call.name !== REPORT_READ_TOOL) {
       return finish(
         true,
         JSON.stringify({ note: 'Consulta idêntica já respondida nesta conversa: use aquele resultado.' }),

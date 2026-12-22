@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { RunHarnessResult, ToolExecutionOutput } from '@/lib/ai-assistant/harness';
+import { IMAGE_TYPE } from '@/lib/ai-assistant/images';
 import { effortFor } from '@/lib/ai-assistant/model-efforts';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
 import { visibleArgs } from '@/lib/ai-assistant/report-spec';
@@ -18,7 +19,7 @@ import {
   type ToolTraceItem,
 } from '@/lib/ai-assistant/types';
 import { agentModels, codexLimits, requireAccount } from './accounts';
-import { openMcpServer } from './mcp-server';
+import { openMcpServer, type ToolReply } from './mcp-server';
 import { startProcess } from './process';
 import { buildInvocation, createOutputReader, explainFailure } from './protocols';
 
@@ -44,8 +45,22 @@ export interface RunAgentOptions {
   signal: AbortSignal;
 }
 
+/** O Antigravity só recebe texto na pergunta: as imagens chegam a ele como resultado de uma consulta. */
+const IMAGES_TOOL: AssistantToolDefinition = {
+  name: 'view_images',
+  label: 'Imagens anexadas',
+  description: 'Mostra as imagens que a pessoa anexou à conversa, na ordem em que o texto as numera. Chame antes de responder sobre elas.',
+  parameters: { type: 'object', properties: {} },
+};
+
 /** Os agentes rodam sem sessão guardada: a conversa vai inteira, e as falas mais antigas saem primeiro. */
-export function transcript(messages: ChatTurnMessage[]): string {
+export function transcript(all: ChatTurnMessage[]): string {
+  let numbered = 0;
+  const messages = all.map(({ role, content, images }) => {
+    if (!images) return { role, content };
+    const numbers = images.map(() => `imagem ${(numbered += 1)}`).join(', ');
+    return { role, content: `${content}\n[Anexo: ${numbers}]` };
+  });
   const question = messages.at(-1)!.content;
   const lines: string[] = [];
   let size = 0;
@@ -97,32 +112,42 @@ export async function runAgent(options: RunAgentOptions): Promise<RunHarnessResu
     // No Antigravity o nível faz parte do nome do modelo.
     const efforts = agent === 'antigravity-cli' ? (await agentModels(userId, agent)).find((item) => item.id === options.model)?.efforts : undefined;
     const model = efforts ? `${options.model}-${effortFor(efforts, options.effort)}` : options.model;
-    mcp = await openMcpServer(options.tools, async (name, args) => {
+    const images = options.messages.flatMap((message) => message.images ?? []).map((image) => image.data);
+    const byTool = agent === 'antigravity-cli' && images.length > 0;
+    const tools = byTool ? [...options.tools, IMAGES_TOOL] : options.tools;
+    mcp = await openMcpServer(tools, async (name, args): Promise<ToolReply> => {
       thought(true);
       calls += 1;
       running += 1;
       const id = `c${calls}`;
       const startedAt = Date.now();
-      const toolLabel = options.tools.find((tool) => tool.name === name)?.label ?? name;
+      const toolLabel = tools.find((tool) => tool.name === name)?.label ?? name;
       report({ type: 'tool-start', id, name, label: toolLabel, args: visibleArgs(name, args) });
       let ok = true;
       let summary: string | undefined;
       let content: string;
       try {
-        const result = await options.executeTool(name, args);
-        content = serializeToolOutput(result.data, MAX_TOOL_CHARS);
-        summary = result.summary;
+        if (byTool && name === IMAGES_TOOL.name) {
+          summary = images.length === 1 ? '1 imagem vista' : `${images.length} imagens vistas`;
+          content = images.length === 1 ? 'A imagem 1:' : `As imagens 1 a ${images.length}, em ordem:`;
+        } else {
+          const result = await options.executeTool(name, args);
+          content = serializeToolOutput(result.data, MAX_TOOL_CHARS);
+          summary = result.summary;
+        }
       } catch (error) {
         ok = false;
         summary = error instanceof Error ? error.message : 'Erro ao consultar dados do sistema.';
         content = summary;
       }
       const durationMs = Date.now() - startedAt;
-      toolTrace.push({ name, label: toolLabel, args: visibleArgs(name, args), durationMs, ok, summary });
+      const viewed = byTool && name === IMAGES_TOOL.name;
+      // Olhar o anexo não é consultar uma base.
+      if (!viewed) toolTrace.push({ name, label: toolLabel, args: visibleArgs(name, args), durationMs, ok, summary });
       report({ type: 'tool-end', id, ok, durationMs, summary });
       running -= 1;
       if (running === 0) think();
-      return { content, isError: !ok };
+      return { content, isError: !ok, ...(viewed ? { images: images.map((data) => ({ data, mimeType: IMAGE_TYPE })) } : {}) };
     });
 
     runDir = path.join(/* turbopackIgnore: true */ home, 'perguntas', randomUUID());
@@ -131,7 +156,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunHarnessResu
       model,
       effort: options.effort,
       system: `${options.systemPrompt}\n\nAs consultas citadas acima estão no servidor MCP "orcamento" e podem aparecer com o prefixo mcp__orcamento__. Use somente elas. Não descreva o que vai fazer: consulte e entregue só a resposta final.`,
-      prompt: transcript(options.messages),
+      prompt: `${transcript(options.messages)}${byTool ? `\n\n[As imagens anexadas só aparecem pela consulta ${IMAGES_TOOL.name}. Chame-a primeiro.]` : ''}`,
+      images,
       mcpUrl: mcp.url,
       runDir: runDir.replaceAll('\\', '/'),
       timeoutMs: TIMEOUT_MS,

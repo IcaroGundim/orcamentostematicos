@@ -5,6 +5,7 @@ import {
   ArrowUpIcon,
   ChevronUpIcon,
   HistoryIcon,
+  ImagePlusIcon,
   Maximize2Icon,
   Minimize2Icon,
   PlusIcon,
@@ -40,6 +41,7 @@ import {
   type ModelRef,
   type SwitchNotice,
 } from '@/lib/ai-assistant/conversation';
+import { MAX_IMAGES, questionForImages, type ChatImage } from '@/lib/ai-assistant/images';
 import { readEventStream } from '@/lib/ai-assistant/event-stream';
 import { effortFor } from '@/lib/ai-assistant/model-efforts';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
@@ -60,22 +62,29 @@ import { describeQuery } from '@/lib/ai-assistant/query-label';
 import { applyProgress, firstSteps, formatDuration } from '@/lib/ai-assistant/work-log';
 import { api, apiResponse } from '@/lib/api';
 import { CHART_TOOL } from '@/lib/ai-assistant/chart-book';
-import { REPORT_TOOL } from '@/lib/ai-assistant/report-format';
+import { REPORT_TOOLS } from '@/lib/ai-assistant/report-format';
+import { reportToEdit, versionsOf } from '@/lib/ai-assistant/report-versions';
 import { AnswerBody } from './answer-body';
 import { AssistantSettings } from './assistant-settings';
 import styles from './assistant.module.css';
 import { ReportCard } from './report-card';
+import { ReportPanel } from './report-panel';
 import { ConnectGuide, ConnectStart, type AgentAction } from './connect-guide';
 import { EffortPill } from './effort-pill';
 import { HistoryList } from './history-list';
+import { ImageStrip } from './image-strip';
 import { LabIcon } from './lab-icon';
 import { ModelPanel } from './model-panel';
+import { ACCEPTED_IMAGES, imageFiles, useImages } from './use-images';
 import { useHistory } from './use-history';
 import { useLauncherSpot } from './use-launcher-spot';
 import { usePanelSize } from './use-panel-size';
 import { WorkSteps } from './work-steps';
 
 type View = 'home' | 'chat' | 'history' | 'config';
+
+/** Abaixo disto o documento cobriria a conversa: só abre se a pessoa pedir. */
+const ROOM_FOR_DOCUMENT = 900;
 
 /** Quantas conversas guardadas aparecem na tela inicial. */
 const RECENT = 3;
@@ -147,7 +156,7 @@ function Swap({ notice, onPick }: { notice: SwitchNotice | { kind: 'next'; to: s
 
 function Source({ trace: all }: { trace: ToolTraceItem[] }) {
   // Montar um gráfico não é consultar uma base.
-  const trace = all.filter((item) => item.name !== CHART_TOOL && item.name !== REPORT_TOOL);
+  const trace = all.filter((item) => item.name !== CHART_TOOL && !REPORT_TOOLS.includes(item.name));
   if (trace.length === 0) return null;
   const names = [...new Set(trace.map((item) => item.label))];
   return (
@@ -190,11 +199,17 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const [current, setCurrent] = useState(0);
   /** Identifica no histórico a conversa que está na tela. */
   const [conversation, setConversation] = useState(newId);
+  /** Resposta cujo relatório está aberto ao lado. */
+  const [documentTurn, setDocumentTurn] = useState<string | null>(null);
   /** Resposta que acabou de chegar: só ela entra animada. */
   const [fresh, setFresh] = useState<string | null>(null);
   /** Como terminou a pergunta com a janela fechada; o botão avisa. */
   const [unseen, setUnseen] = useState<'answer' | 'error' | null>(null);
   const [input, setInput] = useState('');
+  const attached = useImages();
+  /** Uma imagem está sendo arrastada sobre a conversa. */
+  const [dropping, setDropping] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const [catalogs, setCatalogs] = useState<Partial<Record<AiProviderId, ModelCatalogDto>>>({});
   const [refreshing, setRefreshing] = useState<AiProviderId | null>(null);
   /** Painel de modelos aberto: para trocar o que está em uso ou só para refazer uma pergunta. */
@@ -224,7 +239,6 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const following = useRef(true);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const launcher = useLauncherSpot(launcherRef);
-  const panel = usePanelSize(launcher.spot);
   const wasOpen = useRef(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -238,6 +252,9 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const inviting = mounted && unconfigured && !config.inviteDismissed;
   const invited = inviting && accounts.some((item) => !item.problem);
   const shown: View = ready ? view : 'config';
+  const versions = shown === 'chat' ? versionsOf(turns, documentTurn) : [];
+  const beside = versions.length > 0;
+  const panel = usePanelSize(launcher.spot, beside);
   const sending = turns.some(isPending);
   const history = useHistory(conversation, turns, open && ready);
   const zoom = CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === config.fontSize)?.zoom ?? 1;
@@ -373,6 +390,12 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  function closeDocument() {
+    setDocumentTurn(null);
+    // O campo só volta a existir na tela depois que o documento sai.
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+  }
+
   function closePanel() {
     setPicking(null);
     modelRef.current?.focus();
@@ -431,18 +454,19 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   }, [running]);
 
   /* ── Perguntar ── */
-  async function ask(question: string, using: ModelRef = selected, options: { replacing?: string; history?: AssistantTurn[] } = {}) {
+  async function ask(question: string, using: ModelRef = selected, options: { replacing?: string; history?: AssistantTurn[]; images?: ChatImage[] } = {}) {
     const text = question.trim();
     const key = apiKeyOf(config, using.provider);
     if (!text || sending || !isProviderReady(config, using.provider)) return;
 
     const before = turns.filter((turn) => turn.id !== options.replacing);
+    const past = options.history ?? before;
     const id = newId();
     const startedAt = Date.now();
     const abort = new AbortController();
     abortRef.current = abort;
     following.current = true;
-    setTurns([...before, { id, question: text, requested: using, work: { startedAt, steps: firstSteps(startedAt) } }]);
+    setTurns([...before, { id, question: text, ...(options.images?.length ? { images: options.images } : {}), requested: using, work: { startedAt, steps: firstSteps(startedAt) } }]);
     setCurrent(before.length);
     setView('chat');
     const patch = (change: (turn: AssistantTurn) => AssistantTurn) =>
@@ -464,7 +488,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           effort: config.effort,
           year,
           customInstructions: config.customInstructions.trim() || undefined,
-          messages: chatHistory(options.history ?? before, text),
+          messages: chatHistory(past, text, options.images),
+          report: reportToEdit(past, documentTurn),
         }),
       });
       await readEventStream<AssistantStreamEvent>(response, (event) => {
@@ -474,6 +499,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
         } else if (event.type === 'done') {
           const { response: result } = event;
           setFresh(id);
+          if (result.report) setDocumentTurn((shownNow) => (shownNow || window.innerWidth >= ROOM_FOR_DOCUMENT ? id : shownNow));
           end('answer', (turn) => ({
             ...turn,
             answer: {
@@ -558,13 +584,16 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     setCurrent(0);
   }
 
+  const canSend = !sending && !attached.reading && (input.trim() !== '' || attached.images.length > 0);
   function send() {
-    if (sending || !input.trim()) return;
-    const text = input;
+    if (!canSend) return;
+    const { images } = attached;
+    const text = input.trim() ? input : questionForImages(images.length);
     originRef.current = inputRef.current?.getBoundingClientRect() ?? null;
     setInput('');
+    attached.clear();
     setPicking(null);
-    void ask(text);
+    void ask(text, selected, { images });
   }
 
   function pick(from: AiProviderId, model: AiModelOption) {
@@ -573,7 +602,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     if (redo >= 0) {
       // Sem a resposta anterior no histórico: o outro modelo a repetiria em vez de consultar.
       const using = { provider: from, id: model.id, label: model.label };
-      void ask(turns[redo]!.question, using, { history: turns.slice(0, redo) });
+      void ask(turns[redo]!.question, using, { history: turns.slice(0, redo), images: turns[redo]!.images });
       return;
     }
     change((saved) => withModel(saved, from, model.id));
@@ -599,6 +628,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
 
   if (!mounted) return null;
 
+  const asking = shown === 'home' || shown === 'chat';
   const upcoming = !sending && upcomingModel(turns, selected) !== null;
   const fontFamily = CHAT_FONT_FAMILY_OPTIONS.find((option) => option.id === config.fontFamily)?.css;
   const go = (next: View) => {
@@ -676,6 +706,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
         }
         aria-label="Consulta ao orçamento"
         data-open={open}
+        data-document={beside}
         data-dragging={panel.dragging}
         inert={!open}
         onKeyDown={(event) => {
@@ -684,6 +715,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           if (event.key !== 'Escape') return;
           event.preventDefault();
           if (picking) closePanel();
+          else if (beside && (event.target as Element).closest('[data-document]') !== event.currentTarget) closeDocument();
           else setOpen(false);
         }}
       >
@@ -707,6 +739,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           onDoubleClick={panel.reset}
           onKeyDown={panel.resizeByKey}
         />
+        <div className={styles.main}>
         <div className={styles.frame}>
           <div className={`${styles.rail} ${styles.onGreen}`}>
             <h1 className={styles.title}>Consulta ao orçamento</h1>
@@ -808,7 +841,26 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           </div>
 
           <div className={styles.stage}>
-            <div ref={sheetRef} className={`${styles.sheet} ${picking ? styles.picking : ''}`}>
+            <div
+              ref={sheetRef}
+              className={`${styles.sheet} ${picking ? styles.picking : ''}`}
+              data-dropping={dropping}
+              onDragOver={(event) => {
+                if (!asking || !event.dataTransfer.types.includes('Files')) return;
+                event.preventDefault();
+                setDropping(true);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+              }}
+              onDrop={(event) => {
+                setDropping(false);
+                if (!asking || !event.dataTransfer.types.includes('Files')) return;
+                // Mesmo sem imagem: o navegador abriria o arquivo no lugar do sistema.
+                event.preventDefault();
+                void attached.add(event.dataTransfer.files);
+              }}
+            >
               <div
                 className={styles.body}
                 ref={bodyRef}
@@ -918,10 +970,11 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                           {notice && <Swap notice={notice} onPick={() => setPicking({ provider, redo: null })} />}
                           <article className={styles.turn} data-turn={i} data-fresh={turn.id === fresh}>
                             <h2 className={turn.question.length > 160 ? styles.long : undefined}>{turn.question}</h2>
+                            {turn.images && <ImageStrip images={turn.images} />}
                             {turn.answer ? (
                               <>
                                 <AnswerBody content={turn.answer.content} name={turn.question} onAsk={suggest} />
-                                {turn.answer.report && <ReportCard report={turn.answer.report} />}
+                                {turn.answer.report && <ReportCard report={turn.answer.report} opened={beside && turn.id === documentTurn} onOpen={() => setDocumentTurn(turn.id)} />}
                                 <div className={styles.meta}>
                                   {config.showToolTrace && <Source trace={turn.answer.trace} />}
                                   <span>
@@ -957,7 +1010,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                                     type="button"
                                     className={styles.link}
                                     disabled={sending}
-                                    onClick={() => void ask(turn.question, selected, { replacing: turn.id })}
+                                    onClick={() => void ask(turn.question, selected, { replacing: turn.id, images: turn.images })}
                                   >
                                     Tentar de novo
                                   </button>
@@ -1000,7 +1053,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                 )}
               </div>
 
-              {(shown === 'home' || shown === 'chat') && (
+              {asking && (
                 <form
                   className={styles.ask}
                   onSubmit={(event) => {
@@ -1008,6 +1061,12 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                     send();
                   }}
                 >
+                  {attached.images.length > 0 && <ImageStrip images={attached.images} onRemove={attached.remove} />}
+                  {(attached.problem || attached.reading) && (
+                    <p role="status" className={styles.imageNote}>
+                      {attached.problem || 'Preparando a imagem'}
+                    </p>
+                  )}
                   <textarea
                     ref={inputRef}
                     rows={1}
@@ -1021,8 +1080,27 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                         send();
                       }
                     }}
+                    onPaste={(event) => {
+                      const files = imageFiles(event.clipboardData);
+                      // O Excel e o Word copiam texto e imagem juntos: ali o que se quer é o texto.
+                      if (files.length === 0 || event.clipboardData.getData('text/plain').trim()) return;
+                      event.preventDefault();
+                      void attached.add(files);
+                    }}
                     aria-label="Pergunta"
-                    placeholder="Escreva sua pergunta"
+                    placeholder={attached.images.length > 0 ? 'O que você quer saber da imagem?' : 'Escreva sua pergunta'}
+                  />
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept={ACCEPTED_IMAGES}
+                    multiple
+                    hidden
+                    onChange={(event) => {
+                      void attached.add(event.target.files ?? []);
+                      event.target.value = ''; // a mesma imagem pode ser escolhida de novo
+                      inputRef.current?.focus({ preventScroll: true });
+                    }}
                   />
                   <div className={styles.tools}>
                     <button
@@ -1048,6 +1126,16 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                         disabled={sending}
                       />
                     )}
+                    <button
+                      type="button"
+                      className={`${styles.round} ${styles.attach}`}
+                      disabled={attached.images.length >= MAX_IMAGES}
+                      onClick={() => fileRef.current?.click()}
+                      aria-label="Anexar imagem"
+                      title="Anexar imagem. Também dá para colar ou arrastar."
+                    >
+                      <ImagePlusIcon />
+                    </button>
                     {sending ? (
                       <button
                         type="button"
@@ -1059,7 +1147,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                         <SquareIcon />
                       </button>
                     ) : (
-                      <button className={`${styles.round} ${styles.send}`} disabled={!input.trim()} aria-label="Enviar pergunta">
+                      <button className={`${styles.round} ${styles.send}`} disabled={!canSend} aria-label="Enviar pergunta">
                         <ArrowUpIcon />
                       </button>
                     )}
@@ -1092,6 +1180,16 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
             </div>
           </div>
         </div>
+        </div>
+        {beside && (
+          <ReportPanel
+            versions={versions}
+            turn={documentTurn!}
+            onVersion={setDocumentTurn}
+            onClose={closeDocument}
+            onAsk={suggest}
+          />
+        )}
       </div>
     </>,
     document.body,

@@ -36,16 +36,15 @@ describe('conversa do assistente', () => {
     expect(chatHistory(Array.from({ length: 25 }, () => turn('a')), 'nova')).toHaveLength(21);
   });
 
-  it('devolve ao modelo o texto do relatório mais recente, dentro do teto da rota', () => {
+  it('do relatório, o histórico leva só a notícia: o texto vai à parte', () => {
     const report = (title: string, body: string) => ({ title, date: '2026-12-22', formats: ['pdf' as const], body });
     const [old, latest] = [turn('a'), turn('a')];
     old.answer!.report = report('Primeiro', 'texto antigo');
-    latest.answer!.report = report('Segundo', 'x'.repeat(100_000));
+    latest.answer!.report = { ...report('Segundo', 'x'.repeat(100_000)), changes: ['“Resumo” reescrita'] };
     const [, first, , second] = chatHistory([old, latest], 'mude o título').map((message) => message.content);
-    expect(first).toContain('“Primeiro”');
+    expect(first).toMatch(/entregue: “Primeiro”\]$/);
     expect(first).not.toContain('texto antigo');
-    expect(second).toContain('“Segundo”');
-    expect(second).toHaveLength(60_000);
+    expect(second).toMatch(/alterado: “Segundo”. “Resumo” reescrita\]$/);
   });
 
   it('avisa a troca automática uma vez, e não a cada resposta', () => {

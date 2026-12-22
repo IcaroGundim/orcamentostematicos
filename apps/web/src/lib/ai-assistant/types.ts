@@ -1,3 +1,4 @@
+import type { ChatImage } from './images';
 import type { Report } from './report-format';
 
 /** Provedores pagos por chave de API. */
@@ -289,6 +290,8 @@ export const AI_PROVIDER_LIST: Array<AiProviderMeta & { id: AiKeyProviderId }> =
 export interface ChatTurnMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Só em mensagem da pessoa. */
+  images?: ChatImage[];
 }
 
 export interface ToolTraceItem {
@@ -377,7 +380,7 @@ export interface HarnessToolCall {
 }
 
 export type HarnessMessage =
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string; images?: ChatImage[] }
   | { role: 'assistant'; content: string; toolCalls?: HarnessToolCall[]; providerContent?: unknown }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 

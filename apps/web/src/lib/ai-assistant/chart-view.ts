@@ -1,6 +1,6 @@
 /** O que a pessoa muda num gráfico pronto (puro): tipo, séries ocultas, ordem e trecho. Os números não mudam. */
 
-import { PALETTE_SIZE, paletteColor, type PaletteId } from './chart-colors';
+import { PALETTE_SIZE, paletteColor } from './chart-colors';
 import { CHART_KINDS, isPlot, parseChart, type ChartKind, type ChartSpec } from './chart-spec';
 
 export interface ChartView {
@@ -11,8 +11,6 @@ export interface ChartView {
   sorted: boolean;
   /** Trecho: posições em `labels` ou, em `scatter` e `curve`, valores do eixo horizontal. */
   range: [number, number] | null;
-  /** Paleta escolhida na tela; sem ela, vale a do gráfico. */
-  palette?: PaletteId;
 }
 
 export interface LegendItem {
@@ -92,9 +90,9 @@ function descending(spec: ChartSpec): number[] {
 
 export function viewChart(original: ChartSpec, view: ChartView = initialView(original)): ViewedChart {
   const hidden = new Set(view.hidden);
-  const base: ChartSpec = { ...original, chart: view.kind, ...(view.palette && { palette: view.palette }) };
-  // As cores pedidas valem para as partes originais: fatias não são séries, e uma paleta nova as substitui.
-  if (view.palette || (original.chart === 'pie') !== (view.kind === 'pie')) delete base.colors;
+  const base: ChartSpec = { ...original, chart: view.kind };
+  // As cores pedidas valem para as partes originais: fatias não são séries.
+  if ((original.chart === 'pie') !== (view.kind === 'pie')) delete base.colors;
 
   if (view.kind === 'pie') {
     const slices = pieSlices(base);

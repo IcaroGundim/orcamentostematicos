@@ -1,3 +1,4 @@
+import { IMAGE_TYPE, imageUrl } from './images';
 import type {
   AiKeyProviderId,
   AiProviderId,
@@ -112,6 +113,10 @@ function extractErrorMessage(bodyText: string): string {
 
 function mapProviderHttpError(provider: AiProviderId, status: number, bodyText: string): AiProviderError {
   const detail = extractErrorMessage(bodyText);
+  // Antes do modelo: "No endpoints found that support image input" não se resolve trocando por outro qualquer.
+  if ([400, 404, 415, 422].includes(status) && /\bimages?\b|image_url|vision|multimodal/i.test(detail)) {
+    return new AiProviderError(provider, 400, 'Este modelo não aceitou a imagem. Escolha um modelo que leia imagens ou pergunte sem ela.');
+  }
   // "Not a valid model ID", "does not exist", "no endpoints found that support tool use"…
   const modelRejected =
     status === 404 ||
@@ -231,7 +236,12 @@ async function callOpenAiCompatible(
 
   for (const msg of input.messages) {
     if (msg.role === 'user') {
-      messages.push({ role: 'user', content: msg.content });
+      messages.push({
+        role: 'user',
+        content: msg.images
+          ? [{ type: 'text', text: msg.content }, ...msg.images.map((image) => ({ type: 'image_url', image_url: { url: imageUrl(image) } }))]
+          : msg.content,
+      });
     } else if (msg.role === 'assistant') {
       const entry: Record<string, unknown> = {
         role: 'assistant',
@@ -349,8 +359,9 @@ async function callGemini(input: ProviderCallInput): Promise<ProviderTurnResult>
     if (msg.role === 'user') {
       // O Gemini espera turnos alternados: texto logo após resultados entra no mesmo turno.
       const prev = contents[contents.length - 1];
-      if (prev?.role === 'user') prev.parts.push({ text: msg.content });
-      else contents.push({ role: 'user', parts: [{ text: msg.content }] });
+      const parts = [{ text: msg.content }, ...(msg.images ?? []).map((image) => ({ inlineData: { mimeType: IMAGE_TYPE, data: image.data } }))];
+      if (prev?.role === 'user') prev.parts.push(...parts);
+      else contents.push({ role: 'user', parts });
     } else if (msg.role === 'assistant' && Array.isArray(msg.providerContent)) {
       contents.push({ role: 'model', parts: msg.providerContent as Array<Record<string, unknown>> });
     } else if (msg.role === 'assistant') {
@@ -484,7 +495,12 @@ async function callAnthropic(input: ProviderCallInput): Promise<ProviderTurnResu
 
   for (const msg of input.messages) {
     if (msg.role === 'user') {
-      messages.push({ role: 'user', content: msg.content });
+      messages.push({
+        role: 'user',
+        content: msg.images
+          ? [...msg.images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: IMAGE_TYPE, data: image.data } })), { type: 'text', text: msg.content }]
+          : msg.content,
+      });
     } else if (msg.role === 'assistant' && Array.isArray(msg.providerContent)) {
       messages.push({ role: 'assistant', content: msg.providerContent });
     } else if (msg.role === 'assistant') {

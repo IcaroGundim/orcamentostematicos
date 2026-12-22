@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AssistantTurn } from '@/lib/ai-assistant/conversation';
-import { reopenTurns, saveMark, type ConversationSummary } from '@/lib/ai-assistant/history';
+import { MAX_CONVERSATION_CHARS, reopenTurns, saveMark, type ConversationSummary } from '@/lib/ai-assistant/history';
+import { fitImages } from '@/lib/ai-assistant/images';
 import { api } from '@/lib/api';
 
 const pathOf = (id: string) => `/assistant/history/${encodeURIComponent(id)}`;
@@ -36,7 +37,7 @@ export function useHistory(conversation: string, turns: AssistantTurn[], active:
   }, [active, load]);
 
   const save = useCallback((id: string, content: AssistantTurn[]) => {
-    const body = JSON.stringify({ turns: content });
+    const body = JSON.stringify({ turns: fitImages(content, MAX_CONVERSATION_CHARS - 1000) });
     queue.current = queue.current.then(async () => {
       if (gone.current.has(id)) return;
       try {

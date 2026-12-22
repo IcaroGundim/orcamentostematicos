@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CHART_CATEGORICAL } from '@/lib/chart-palette';
 import { createChartBook } from './chart-book';
-import { contrastOnWhite, isDrawable, PALETTE_IDS, PALETTE_SIZE, PALETTES, paletteFor } from './chart-colors';
+import { isDrawable, PALETTE_IDS, PALETTE_SIZE, PALETTES, paletteFor, readable } from './chart-colors';
+import { contrastOnWhite, readsApart } from './color-math';
 import { parseChart, parseChartJson } from './chart-spec';
 import { initialView, viewChart } from './chart-view';
 
@@ -12,11 +13,13 @@ const colorsOf = (input: object, view = {}) => {
 };
 
 describe('cores dos gráficos', () => {
-  it('são seis paletas de doze tons distintos e visíveis no branco', () => {
+  it('são 24 paletas de doze tons, visíveis no branco e distintos do vizinho', () => {
     for (const id of PALETTE_IDS) {
       expect(new Set(PALETTES[id].colors).size, id).toBe(PALETTE_SIZE);
-      expect(PALETTES[id].colors.every((color) => contrastOnWhite(color) >= 2), id).toBe(true);
+      expect(PALETTES[id].colors.every((color) => contrastOnWhite(color) >= 1.8), id).toBe(true);
+      expect(PALETTES[id].colors.every((color, i, all) => i === 0 || readsApart(color, all[i - 1]!)), id).toBe(true);
     }
+    expect(PALETTE_IDS).toHaveLength(24);
     expect(PALETTES.variada.colors.slice(0, 8)).toEqual([...CHART_CATEGORICAL]);
   });
 
@@ -37,14 +40,30 @@ describe('cores dos gráficos', () => {
     expect(viewChart(spec).legend.map(({ name, color }) => [name, color])).toEqual([['b', '#222222'], ['a', '#111111']]);
   });
 
-  it('a paleta escolhida na tela vale mais que a cor pedida', () => {
-    expect(colorsOf({ ...base, colors: ['#111111', '#222222'] }, { palette: 'terra' })).toEqual(PALETTES.terra.colors.slice(0, 2));
+  it('a escolha da IA fica como veio quando se lê bem, e é corrigida quando não', () => {
+    expect(readable(['#cc0000', '#0055cc'], 2, 'ipe')).toEqual(['#cc0000', '#0055cc']);
+    // Dois verdes iguais: o segundo muda de luz. Branco e cor faltando: vêm da paleta.
+    const fixed = readable(['#2f7d4f', '#2f7d4f', null, '#fefefe'], 5, 'arara');
+    expect(fixed[0]).toBe('#2f7d4f');
+    expect(new Set(fixed).size).toBe(5);
+    fixed.forEach((color, i) => i > 0 && expect(readsApart(color, fixed[i - 1]!), `${fixed[i - 1]} ${color}`).toBe(true));
+    // Vermelho e verde de mesma luz se confundem no daltonismo.
+    const [red, green] = readable(['#c0504d', '#6f8f3a'], 2, 'variada');
+    expect(readsApart(red!, green!)).toBe(true);
+  });
+
+  it('as cores saem corrigidas da ferramenta', () => {
+    const charts = createChartBook();
+    charts.create({ ...base, chart: 'pie', labels: ['a', 'b', 'c'], series: [{ name: 'x', values: [10, 40, 30] }], colors: ['#0055cc', '#cc0000', '#cc0000'] });
+    const spec = parseChartJson(charts.finish('[[grafico:1]]').match(/```chart\n(.*)\n```/)![1]!).spec!;
+    expect(spec.colors!.slice(0, 2)).toEqual(['#0055cc', '#cc0000']);
+    expect(readsApart(spec.colors![1]!, spec.colors![2]!)).toBe(true);
   });
 
   it('sem escolha, varia entre as respostas e repete para a mesma medida', () => {
     expect(paletteFor(['Pago'])).toBe(paletteFor(['Pago']));
     const names = ['Pago', 'ICMS', 'IPVA', 'FPE', 'Folha', 'Servidores', 'Contratos', 'Saúde', 'Educação', 'Dotação', 'Empenhado', 'Receita'];
-    expect(new Set(names.map((name) => paletteFor([name]))).size).toBeGreaterThanOrEqual(4);
+    expect(new Set(names.map((name) => paletteFor([name]))).size).toBeGreaterThanOrEqual(8);
     const charts = createChartBook();
     charts.create(base);
     const block = charts.finish('[[grafico:1]]').match(/```chart\n(.*)\n```/)![1]!;

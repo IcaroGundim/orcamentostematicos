@@ -9,7 +9,8 @@ import {
 } from '@/lib/ai-assistant/budget-tools';
 import { createChartBook } from '@/lib/ai-assistant/chart-book';
 import { eventStreamResponse } from '@/lib/ai-assistant/event-stream';
-import { createReportBook } from '@/lib/ai-assistant/report-spec';
+import { createReportBook, parseReport } from '@/lib/ai-assistant/report-spec';
+import { chatImageSchema, MAX_SENT_IMAGES } from '@/lib/ai-assistant/images';
 import { runAssistantHarness } from '@/lib/ai-assistant/harness';
 import { loadModelCatalog } from '@/lib/ai-assistant/model-catalog';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
@@ -27,7 +28,7 @@ export const maxDuration = 300;
 // A resposta do assistente volta no histórico e pode ser bem maior que uma pergunta:
 // com o mesmo teto, uma tabela longa fazia a pergunta seguinte ser recusada.
 const chatMessageSchema = z.discriminatedUnion('role', [
-  z.object({ role: z.literal('user'), content: z.string().trim().min(1).max(8000) }),
+  z.object({ role: z.literal('user'), content: z.string().trim().min(1).max(8000), images: z.array(chatImageSchema).min(1).max(MAX_SENT_IMAGES).optional() }),
   z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(60_000) }),
 ]);
 
@@ -37,7 +38,13 @@ const chatRequestSchema = z.object({
   effort: z.enum(['auto', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
   year: z.number().int().min(2000).max(2100).nullable().optional(),
   customInstructions: z.string().trim().max(600).optional(),
-  messages: z.array(chatMessageSchema).min(1).max(30),
+  messages: z
+    .array(chatMessageSchema)
+    .min(1)
+    .max(30)
+    .refine((all) => all.reduce((total, item) => total + ((item.role === 'user' && item.images?.length) || 0), 0) <= MAX_SENT_IMAGES),
+  /** O relatório aberto na conversa: as mudanças pedidas valem sobre ele. */
+  report: z.unknown().optional(),
 });
 
 /**
@@ -82,9 +89,10 @@ export async function POST(req: NextRequest) {
     try {
       const defaultYear = parsed.data.year ?? (await getCurrentYear());
       const today = todayInRioBranco();
-      const systemPrompt = buildBudgetSystemPrompt(defaultYear, customInstructions, today);
       const charts = createChartBook();
-      const reports = createReportBook({ charts, today, attempt: tryReport });
+      const base = parsed.data.report ? parseReport(parsed.data.report, today).report : undefined;
+      const reports = createReportBook({ charts, today, attempt: tryReport, base });
+      const systemPrompt = buildBudgetSystemPrompt(defaultYear, customInstructions, today, reports.brief());
       const executeTool = createBudgetToolExecutor({ user: user!, defaultYear, charts, reports });
 
       if (isAgent(provider)) {

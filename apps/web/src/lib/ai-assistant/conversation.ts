@@ -1,5 +1,6 @@
 /** A conversa do assistente: histórico enviado e avisos de troca de modelo (puro, sem I/O). */
 
+import { withinImageLimit, type ChatImage } from './images';
 import type { Report } from './report-format';
 import type { AiProviderId, ChatTurnMessage, ModelSwitch, ToolTraceItem } from './types';
 import { interruptSteps, type WorkStep } from './work-log';
@@ -13,6 +14,7 @@ export interface ModelRef {
 export interface AssistantTurn {
   id: string;
   question: string;
+  images?: ChatImage[];
   /** Modelo escolhido quando a pergunta saiu. */
   requested: ModelRef;
   answer?: {
@@ -51,26 +53,23 @@ const MAX_ANSWER_CHARS = 60_000;
 const same = (a: ModelRef, b: ModelRef) => a.provider === b.provider && a.id === b.id;
 const speaker = (turn: AssistantTurn) => turn.answer?.model ?? turn.requested;
 
-/** A resposta como o modelo a relê; o relatório entregue vai junto, com o texto só quando `whole`. */
-function spoken({ answer }: AssistantTurn, whole: boolean): string {
+/** A resposta como o modelo a relê. Do relatório vai só a notícia: o texto ele lê com read_report. */
+function spoken({ answer }: AssistantTurn): string {
   const { content, report } = answer!;
   if (!report) return content;
-  const head = `[Relatório entregue por create_report: “${report.title}”${report.subtitle ? `, ${report.subtitle}` : ''}]`;
-  return `${content}\n\n${head}${whole ? `\n\n${report.body}` : ''}`;
+  return `${content}\n\n[Relatório ${report.changes ? 'alterado' : 'entregue'}: “${report.title}”${report.changes ? `. ${report.changes.join('; ')}` : ''}]`;
 }
 
 /** Só entra no histórico o que foi respondido: pergunta sem resposta confunde o modelo. */
-export function chatHistory(turns: readonly AssistantTurn[], question: string): ChatTurnMessage[] {
+export function chatHistory(turns: readonly AssistantTurn[], question: string, images?: ChatImage[]): ChatTurnMessage[] {
   const answered = turns.filter((turn) => turn.answer);
-  // Só o relatório mais recente volta inteiro: é o que se pede para corrigir.
-  const lastReport = answered.findLast((turn) => turn.answer!.report);
   const past = answered
     .slice(-MAX_PAST_TURNS)
     .flatMap((turn): ChatTurnMessage[] => [
-      { role: 'user', content: turn.question },
-      { role: 'assistant', content: spoken(turn, turn === lastReport).slice(0, MAX_ANSWER_CHARS) },
+      { role: 'user', content: turn.question, images: turn.images },
+      { role: 'assistant', content: spoken(turn).slice(0, MAX_ANSWER_CHARS) },
     ]);
-  return [...past, { role: 'user', content: question }];
+  return withinImageLimit([...past, { role: 'user', content: question, images }]);
 }
 
 /** Aviso que antecede uma pergunta, quando quem responde mudou. */

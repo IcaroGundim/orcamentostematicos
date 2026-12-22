@@ -1,4 +1,5 @@
 import { groupByEffort } from '@/lib/ai-assistant/model-efforts';
+import { IMAGE_TYPE } from '@/lib/ai-assistant/images';
 import type { AiAgentId, AiModelOption, AiReasoningEffort } from '@/lib/ai-assistant/types';
 
 /**
@@ -163,6 +164,8 @@ export interface AgentCall {
   effort?: AiReasoningEffort;
   system: string;
   prompt: string;
+  /** Anexadas à conversa, em JPEG e base64, na ordem em que o texto as numera. */
+  images?: string[];
   mcpUrl: string;
   /** Pasta só desta pergunta, apagada no fim. */
   runDir: string;
@@ -175,24 +178,40 @@ export interface AgentInvocation {
   args: string[];
   stdin: string;
   /** Arquivos a gravar em `runDir` antes de começar. */
-  files: Record<string, string>;
+  files: Record<string, string | Buffer>;
 }
 
 export function buildInvocation(agent: AiAgentId, call: AgentCall): AgentInvocation {
   const model = call.model === PLAN_DEFAULT_MODEL ? [] : ['--model', call.model];
   const effort = call.effort && call.effort !== 'auto' ? call.effort : null;
   const file = (name: string) => `${call.runDir}/${name}`;
+  const images = call.images ?? [];
   if (agent === 'claude-cli') {
     return {
       args: [
-        '-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'text', ...model,
+        '-p', '--output-format', 'stream-json', '--verbose', '--input-format', images.length > 0 ? 'stream-json' : 'text', ...model,
         ...(effort ? ['--effort', effort] : []),
         '--system-prompt-file', file('system.md'),
         // Nenhuma ferramenta do programa (terminal, arquivos, internet) nem configuração de fora.
         '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', file('mcp.json'),
         '--allowedTools', `mcp__${MCP_NAME}`, '--permission-mode', 'dontAsk', '--max-turns', '16', '--no-session-persistence',
       ],
-      stdin: call.prompt,
+      stdin:
+        images.length > 0
+          ? `${JSON.stringify({
+              type: 'user',
+              message: {
+                role: 'user',
+                content: [
+                  ...images.flatMap((data, i) => [
+                    { type: 'text', text: `Imagem ${i + 1}:` },
+                    { type: 'image', source: { type: 'base64', media_type: IMAGE_TYPE, data } },
+                  ]),
+                  { type: 'text', text: call.prompt },
+                ],
+              },
+            })}\n`
+          : call.prompt,
       files: {
         'system.md': call.system,
         'mcp.json': JSON.stringify({ mcpServers: { [MCP_NAME]: { type: 'http', url: call.mcpUrl } } }),
@@ -204,7 +223,8 @@ export function buildInvocation(agent: AiAgentId, call: AgentCall): AgentInvocat
     const known = new Set(call.codex.features);
     return {
       args: [
-        'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+        // Antes de outra opção: `--image` aceita vários nomes e engoliria o `-` do fim.
+        'exec', ...images.flatMap((_, i) => ['--image', file(`imagem-${i + 1}.jpg`)]), '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
         '--sandbox', 'read-only', '--cd', call.runDir, ...model,
         '-c', `model_instructions_file=${JSON.stringify(file('system.md'))}`, '-c', 'web_search="disabled"',
         '-c', `model_catalog_json=${JSON.stringify(file('models.json'))}`,
@@ -215,7 +235,11 @@ export function buildInvocation(agent: AiAgentId, call: AgentCall): AgentInvocat
         '-',
       ],
       stdin: call.prompt,
-      files: { 'system.md': call.system, 'models.json': call.codex.catalog },
+      files: {
+        'system.md': call.system,
+        'models.json': call.codex.catalog,
+        ...Object.fromEntries(images.map((data, i) => [`imagem-${i + 1}.jpg`, Buffer.from(data, 'base64')])),
+      },
     };
   }
   return {

@@ -71,6 +71,7 @@ const on = (label: string) => (value: string) => (value === 'true' ? label : nul
 const PARTS: Array<[key: string, describe: (value: string, args: Record<string, unknown>) => string | null]> = [
   ['chart', lookup(CHART_KIND_LABELS)],
   ['title', (value) => value],
+  ['section', (value) => `seção “${value}”`],
   ['palette', (value) => (isPalette(value) ? `cores ${PALETTES[value].label.toLowerCase()}` : null)],
   ['query', searched],
   ['text', searched],
