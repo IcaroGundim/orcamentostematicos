@@ -131,7 +131,8 @@ export const isDrawable = (value: unknown): value is string =>
 export function paletteFor(names: string[]): PaletteId {
   let hash = 0;
   for (const char of names.join('|').toLowerCase()) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) >>> 0;
-  return PALETTE_IDS[(hash ^ (hash >>> 15)) % PALETTE_IDS.length]!;
+  // O `^` devolve número com sinal: sem o `>>> 0`, metade dos nomes cairia fora da lista.
+  return PALETTE_IDS[((hash ^ (hash >>> 15)) >>> 0) % PALETTE_IDS.length]!;
 }
 
 const SHIFTS = [0, -0.08, 0.08, -0.14, 0.14, -0.2, 0.2, 0.26, -0.26];
