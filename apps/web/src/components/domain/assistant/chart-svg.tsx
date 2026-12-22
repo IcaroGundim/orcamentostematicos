@@ -24,6 +24,8 @@ const GRID = '#e6ebe7';
 const AXIS = '#aeb9b1';
 const SURFACE = '#ffffff';
 const BAR = 24;
+/** Coluna que alarga para o número caber deitado em cima dela. */
+const WIDE_BAR = 32;
 const GAP = 2;
 
 /** Fonte da imagem exportada: ela não consegue carregar a fonte do site. */
@@ -144,6 +146,27 @@ const label = (key: string, x: number, y: number, value: string, { size = 12, we
     {value}
   </text>
 );
+/** Número junto do dado. O contorno branco o mantém legível sobre a linha. */
+const cap = (key: string, x: number, y: number, value: string, { size = 12, anchor = 'middle', upright = false, own }: CapLook = {}) => (
+  <text
+    key={key}
+    data-cap=""
+    {...own}
+    x={round(x)}
+    y={round(y)}
+    fontSize={size}
+    fontWeight={600}
+    fill={INK}
+    textAnchor={anchor}
+    stroke={SURFACE}
+    strokeWidth={3}
+    strokeLinejoin="round"
+    paintOrder="stroke"
+    transform={upright ? `rotate(-90 ${round(x)} ${round(y)})` : undefined}
+  >
+    {value}
+  </text>
+);
 const rule = (key: string, x1: number, y1: number, x2: number, y2: number, stroke = GRID) => (
   <line key={key} x1={round(x1)} y1={round(y1)} x2={round(x2)} y2={round(y2)} stroke={stroke} strokeWidth={1} shapeRendering="crispEdges" />
 );
@@ -151,6 +174,12 @@ const dot = (key: string, x: number, y: number, fill: string, r = 4, own?: Own) 
   <circle key={key} {...own} cx={round(x)} cy={round(y)} r={r} fill={fill} stroke={SURFACE} strokeWidth={2} />
 );
 
+interface CapLook {
+  size?: number;
+  anchor?: 'start' | 'middle' | 'end';
+  upright?: boolean;
+  own?: Own;
+}
 interface Own {
   'data-s': number;
   opacity?: number;
@@ -255,6 +284,19 @@ function stackSegments(spec: ChartSpec, i: number, at: (value: number) => number
   return { up, down, segments: segments.map((item) => ({ ...item, rounded: item === outer(item.positive) })) };
 }
 
+type Box = [left: number, top: number, right: number, bottom: number];
+const touches = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** Se o traço entre dois pontos passa por dentro da caixa (amostrado: basta para escolher o lado). */
+const crosses = (box: Box, from: [number, number], to: [number, number]) =>
+  Array.from({ length: 25 }, (_, i) => i / 24).some((t) => {
+    const [px, py] = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+    return px > box[0] && px < box[2] && py > box[1] && py < box[3];
+  });
+
+/** Acima disto, número em todo ponto vira borrão: a linha leva só o da ponta. */
+const MAX_LABELLED_POINTS = 24;
+
 function drawUpright(frame: Frame): Body | null {
   const { spec, width, top, font, paint, offset } = frame;
   const { series, labels, valueFormat } = spec;
@@ -268,7 +310,7 @@ function drawUpright(frame: Frame): Body | null {
   // Valor na ponta de cada linha, quando as pontas não se atropelam.
   const last = labels.length - 1;
   const plotHeight = Math.round(Math.min(280, Math.max(190, width * 0.44)));
-  const plotTop = top + 10;
+  let plotTop = top + (bars ? 10 : 16);
   const span = ticks.at(-1)! - ticks[0]!;
   const y = (value: number) => plotTop + plotHeight - ((value - ticks[0]!) / span) * plotHeight;
   const ends = bars ? [] : series.flatMap((item) => (item.values[last] === null ? [] : [item.values[last]!]));
@@ -276,19 +318,54 @@ function drawUpright(frame: Frame): Body | null {
   const endLabels = ends.length > 0 && ends.length <= 4 && heights.every((value, i) => i === 0 || value - heights[i - 1]! >= 15);
   const right = endLabels ? Math.max(...ends.map((value) => textWidth(shortValue(value, valueFormat), 12, font, 600))) + 8 : 4;
 
+  // Sem espaço, o número perde o "R$", que continua no eixo.
+  const full = (value: number) => shortValue(value, valueFormat);
+  const brief = (value: number) => full(value).replace(/R\$\s?/, '');
+  const capValues = stacked
+    ? labels.map((_, i) => series.reduce((sum, item) => sum + Math.max(0, item.values[i] ?? 0), 0))
+    : series.flatMap((item) => item.values.filter((value) => value !== null));
+  const capRoom = (text: (value: number) => string, size = 12) => Math.max(0, ...capValues.map((value) => textWidth(text(value), size, font, 600)));
+  const labelled = !bars && labels.length <= MAX_LABELLED_POINTS;
+  // O número do primeiro ponto não pode cair em cima do eixo.
+  const inset = labelled ? Math.max(0, capRoom(brief) / 2 - 4) : 0;
+
   const plotWidth = width - left - right;
   // As linhas vão de ponta a ponta; as colunas precisam do espaço de cada categoria.
-  const band = bars ? plotWidth / labels.length : plotWidth / Math.max(1, last);
-  const x = (i: number) => left + (bars ? (i + 0.5) * band : i * band);
+  const band = bars ? plotWidth / labels.length : (plotWidth - inset - (endLabels ? 0 : inset)) / Math.max(1, last);
+  const x = (i: number) => left + (bars ? (i + 0.5) * band : inset + i * band);
 
   const groups = stacked ? 1 : series.length;
-  const bar = Math.min(BAR, (band * 0.76 - (groups - 1) * GAP) / groups);
-  // Colunas irmãs se afastam o bastante para cada uma levar o seu número, quando há espaço.
-  const capWidth =
-    bars && groups > 1 && labels.length <= 12
-      ? Math.max(0, ...series.flatMap((item) => item.values.map((value) => (value === null ? 0 : textWidth(shortValue(value, valueFormat), 12, font, 600)))))
-      : 0;
-  const gap = capWidth > bar + GAP && groups * (capWidth + 2) <= band * 0.76 ? capWidth + 2 - bar : GAP;
+  const thickness = (share: number) => Math.min(BAR, (band * share - (groups - 1) * GAP) / groups);
+  let bar = thickness(0.76);
+  let gap = GAP;
+  // Toda coluna leva o seu número: deitado quando cabe, com as irmãs mais afastadas; senão, de pé.
+  let look: { text: (value: number) => string; size: number; upright: boolean } | null = null;
+  if (bars) {
+    const flat = [
+      { text: full, size: 12 },
+      { text: brief, size: 12 },
+      { text: brief, size: 11 },
+    ].find(({ text, size }) => (groups === 1 ? capRoom(text, size) <= band - 6 : groups * (capRoom(text, size) + 3) <= band * 0.9));
+    if (flat) {
+      look = { ...flat, upright: false };
+      if (groups > 1) {
+        const pitch = Math.max(bar + GAP, capRoom(flat.text, flat.size) + 3);
+        bar = Math.max(bar, Math.min(WIDE_BAR, pitch - GAP * 2));
+        gap = pitch - bar;
+      }
+    } else {
+      if (bar + gap < 12) bar = thickness(0.92);
+      if (bar + gap >= 9.5) look = { text: full, size: bar + gap >= 12 ? 11 : 10, upright: true };
+    }
+  }
+  // De pé, o número pode passar do topo ou da base: o gráfico abre espaço.
+  let foot = 0;
+  if (look?.upright) {
+    const { text, size } = look;
+    const reach = (value: number) => textWidth(text(value), size, font, 600) + 6;
+    plotTop += Math.max(0, ...capValues.filter((value) => value >= 0).map((value) => top + 4 - (y(value) - reach(value))));
+    foot = Math.max(0, ...capValues.filter((value) => value < 0).map((value) => y(value) + reach(value) - (plotTop + plotHeight)));
+  }
   const widest = Math.max(...labels.map((item) => textWidth(item, 12, font)));
   const wrapped = labels.map((item) => wrapText(item, band - 6, 12, font, 2));
   const fits = labels.every((item, i) => wrapped[i]!.join(' ') === item);
@@ -302,7 +379,13 @@ function drawUpright(frame: Frame): Body | null {
 
   const base = y(Math.min(Math.max(0, ticks[0]!), ticks.at(-1)!));
   if (bars) {
-    const caps: Array<{ x: number; value: number; room: number; at: number }> = [];
+    const write = (key: string, across: number, value: number, own?: Own) => {
+      if (!look) return;
+      const { text, size, upright } = look;
+      const below = value < 0;
+      if (upright) nodes.push(cap(key, across + size * 0.36, y(value) + (below ? 6 : -6), text(value), { size, upright, anchor: below ? 'end' : 'start', own }));
+      else nodes.push(cap(key, across, y(value) + (below ? 15 : -6), text(value), { size, own }));
+    };
     labels.forEach((_, i) => {
       if (stacked) {
         const { up, down, segments } = stackSegments(spec, i, y);
@@ -311,7 +394,7 @@ function drawUpright(frame: Frame): Body | null {
             <path key={`b${i}-${item.s}`} d={barPath(item.from, item.to, x(i) - bar / 2, bar, true, item.rounded)} fill={paint[item.s]!.color} {...paint[item.s]!.own} />,
           ),
         );
-        if (up && !down) caps.push({ x: x(i), value: up, room: band - 6, at: y(up) });
+        if (up && !down) write(`v${i}`, x(i), up);
         return;
       }
       const start = x(i) - (groups * bar + (groups - 1) * gap) / 2;
@@ -320,15 +403,11 @@ function drawUpright(frame: Frame): Body | null {
         if (value === null || value === undefined) return;
         const across = start + s * (bar + gap);
         if (value) nodes.push(<path key={`b${i}-${s}`} d={barPath(base, y(value), across, bar, true)} fill={paint[s]!.color} {...paint[s]!.own} />);
-        caps.push({ x: across + bar / 2, value, room: groups === 1 ? band - 6 : bar + gap, at: y(value) });
+        write(`v${i}-${s}`, across + bar / 2, value, paint[s]!.own);
       });
     });
-    if (labels.length <= 12 && caps.every((cap) => textWidth(shortValue(cap.value, valueFormat), 12, font, 600) <= cap.room)) {
-      caps.forEach((cap, i) =>
-        nodes.push(label(`v${i}`, cap.x, cap.value < 0 ? cap.at + 15 : cap.at - 6, shortValue(cap.value, valueFormat), { weight: 600, fill: INK, anchor: 'middle' })),
-      );
-    }
   } else {
+    const placed: Box[] = [];
     series.forEach((item, s) => {
       const { color, own } = paint[s]!;
       // Mês sem dado interrompe a linha: ligar os vizinhos inventaria um valor.
@@ -349,9 +428,51 @@ function drawUpright(frame: Frame): Body | null {
       const end = item.values[last];
       if (end !== null && end !== undefined) {
         nodes.push(dot(`e${s}`, x(last), y(end), color, 4, own));
-        if (endLabels) nodes.push(label(`v${s}`, x(last) + 8, y(end) + 4, shortValue(end, valueFormat), { weight: 600, fill: INK }));
+        if (endLabels) {
+          nodes.push(cap(`v${s}`, x(last) + 8, y(end) + 4, full(end), { anchor: 'start', own }));
+          placed.push([x(last) + 4, y(end) - 7, width, y(end) + 7]);
+        }
       }
     });
+    if (labelled) {
+      const text = capRoom(full) + 4 <= band ? full : brief;
+      const strokes = series.flatMap((item) =>
+        item.values.flatMap((value, i) =>
+          i === 0 || value === null || item.values[i - 1] === null
+            ? []
+            : [[[x(i - 1), y(item.values[i - 1]!)], [x(i), y(value)]] as [[number, number], [number, number]]],
+        ),
+      );
+      const points = series.flatMap((item, s) => {
+        const known = item.values.filter((value) => value !== null);
+        const [least, most] = [Math.min(...known), Math.max(...known)];
+        return item.values.flatMap((value, i) =>
+          value === null || (endLabels && i === last) ? [] : [{ s, i, value, key: value === most || value === least }],
+        );
+      });
+      // Se não couberem todos, ficam primeiro o maior e o menor de cada série.
+      points.sort((a, b) => Number(b.key) - Number(a.key) || a.i - b.i);
+      const roomy = capRoom(text) <= band;
+      // Entre duas linhas próximas, o número pareceria ser da outra.
+      const between = (s: number, i: number, value: number, at: number) =>
+        series.some((item, other) => {
+          const near = item.values[i];
+          if (other === s || near === null || near === undefined) return false;
+          const away = y(near) - y(value);
+          return at < y(value) ? away < 0 && away > -26 : away > 0 && away < 26;
+        });
+      for (const { s, i, value } of points) {
+        const half = textWidth(text(value), 12, font, 600) / 2 + 1;
+        const options = [y(value) - 8, y(value) + 18]
+          .map((at) => ({ at, box: [x(i) - half, at - 10, x(i) + half, at + 2] as Box }))
+          .filter(({ at, box }) => at <= plotTop + plotHeight && !between(s, i, value, at) && !placed.some((other) => touches(box, other)));
+        const best = options.find(({ box }) => !strokes.some(([from, to]) => crosses(box, from, to))) ?? (roomy ? options[0] : undefined);
+        if (!best) continue;
+        placed.push(best.box);
+        nodes.push(dot(`m${s}-${i}`, x(i), y(value), paint[s]!.color, 3.5, paint[s]!.own));
+        nodes.push(cap(`n${s}-${i}`, x(i), best.at, text(value), { own: paint[s]!.own }));
+      }
+    }
   }
 
   let lines = 1;
@@ -361,10 +482,10 @@ function drawUpright(frame: Frame): Body | null {
     lines = Math.max(lines, rows.length);
     rows.forEach((row, r) => {
       const half = textWidth(row, 12, font) / 2;
-      nodes.push(label(`x${i}-${r}`, Math.min(width - half, Math.max(half, x(i))), plotTop + plotHeight + 18 + r * 15, row, { anchor: 'middle' }));
+      nodes.push(label(`x${i}-${r}`, Math.min(width - half, Math.max(half, x(i))), plotTop + plotHeight + foot + 18 + r * 15, row, { anchor: 'middle' }));
     });
   });
-  let bottom = plotTop + plotHeight + 18 + (lines - 1) * 15 + 6;
+  let bottom = plotTop + plotHeight + foot + 18 + (lines - 1) * 15 + 6;
   if (spec.xLabel) {
     bottom += 16;
     nodes.push(label('xl', left + plotWidth / 2, bottom - 4, spec.xLabel, { anchor: 'middle' }));

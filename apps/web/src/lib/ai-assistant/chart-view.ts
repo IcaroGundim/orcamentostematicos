@@ -54,14 +54,17 @@ export function pieSlices(spec: ChartSpec) {
   return slices;
 }
 
-const FEW_YEARS = 6;
+const FEW_PERIODS = 10;
+const MAX_COLUMNS = 40;
 
 /**
- * Poucos anos se comparam melhor em colunas, mesmo que a IA tenha mandado linhas (pedido do
- * usuário em 2026-12-22). Meses e séries longas seguem em linhas.
+ * Série de até 10 períodos (meses, trimestres, anos) abre em colunas, mesmo que a IA tenha mandado
+ * linhas ou área (pedido do usuário em 2026-12-22). Com colunas demais elas virariam riscos.
  */
 const opensInColumns = (spec: ChartSpec) =>
-  spec.chart === 'line' && spec.labels.length <= FEW_YEARS && spec.labels.every((label) => /^\d{4}\*?$/.test(label.trim()));
+  (spec.chart === 'line' || spec.chart === 'area') &&
+  spec.labels.length <= FEW_PERIODS &&
+  spec.labels.length * spec.series.length <= MAX_COLUMNS;
 
 export const initialView = (spec: ChartSpec): ChartView => ({
   kind: opensInColumns(spec) ? 'bar' : spec.chart,

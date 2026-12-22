@@ -47,13 +47,28 @@ describe('mudar o gráfico na tela', () => {
     expect(chart({ valueFormat: 'numero' }).valueFormat).toBe('numero');
   });
 
-  it('poucos anos abrem em colunas; meses e séries longas, em linhas', () => {
+  it('até 10 períodos abrem em colunas; séries longas, em linhas', () => {
     const kind = (labels: string[], type = 'line') =>
       initialView(chart({ chart: type, labels, series: [{ name: 'x', values: labels.map((_, i) => i + 1) }] })).kind;
     expect(kind(['2022', '2023', '2024', '2025', '2026*'])).toBe('bar');
-    expect(kind(['jan', 'fev', 'mar'])).toBe('line');
-    expect(kind(['2020', '2021', '2022', '2023', '2024', '2025', '2026'])).toBe('line');
-    expect(kind(['2024', '2025'], 'area')).toBe('area');
+    const months = Array.from({ length: 11 }, (_, i) => `${String(i + 1).padStart(2, '0')}/2026`);
+    expect(kind(months.slice(0, 10))).toBe('bar');
+    expect(kind(months)).toBe('line');
+    expect(kind(['2024', '2025'], 'area')).toBe('bar');
+    expect(kind(months, 'area')).toBe('area');
+  });
+
+  it('escreve o número em cada coluna e em cada ponto da linha', () => {
+    const labels = Array.from({ length: 10 }, (_, i) => `${String(i + 1).padStart(2, '0')}/2026`);
+    const series = [0, 1, 2].map((s) => ({ name: `s${s}`, values: labels.map((_, i) => 1111 + s * 3000 + i * 10) }));
+    const written = (type: string, width: number) => {
+      const spec = chart({ chart: type, labels, valueFormat: 'reais', series });
+      const html = renderToStaticMarkup(<>{drawChart(viewChart(spec, { ...initialView(spec), kind: spec.chart }), width, 'Arial').nodes}</>);
+      return html.match(/data-cap/g)?.length ?? 0;
+    };
+    expect(written('bar', 720)).toBe(30);
+    expect(written('bar', 400)).toBe(30);
+    expect(written('line', 720)).toBe(30);
   });
 
   it('ocultar "Demais" tira da planilha tudo o que ele juntava', () => {
