@@ -1,9 +1,9 @@
 /**
  * Folha detalhada do projeto folha-acre, lida direto da versão publicada na mesma máquina.
  *
- * Nada é copiado para este repositório nem para o banco: os arquivos têm nome e matrícula.
- * Aqui só saem somas. Nome nunca é lido, matrícula só entra em contagem (como hash), e o texto que o
- * modelo escreve não chega ao SQL: ele é trocado antes por valores que existem na base.
+ * Nada é copiado para este repositório nem para o banco. Desde 2026-12-22, por decisão do dono do
+ * produto, a consulta por pessoa é permitida: são os dados que o Portal da Transparência publica.
+ * O texto que o modelo escreve não chega ao SQL: ele é trocado antes por valores que existem na base.
  *
  * As regras (carreira, cargo sem a classe, grupo da rubrica) são as de
  * `app/src/lib/sql/views_classificacao.sql` do folha-acre; mudou lá, muda aqui.
@@ -16,10 +16,7 @@ import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { FilterError } from './execution-query';
 
-/** Mesmo mínimo da página pública do folha-acre: grupo menor que isto não mostra valor. */
-export const MIN_PEOPLE = 5;
 export const NO_INFO = '(sem informação)';
-export const OTHERS = 'Demais (grupos com menos de 5 pessoas)';
 
 /** `current` aponta para a versão no ar e é trocado a cada publicação do folha-acre. */
 const publishedDir = () =>
@@ -76,7 +73,7 @@ function connect(): Promise<DuckDBConnection> {
       threads: '2',
       memory_limit: '2GB',
       preserve_insertion_order: 'false',
-      // Sem rascunho em disco: ele guardaria matrículas fora da pasta do folha-acre.
+      // Sem rascunho em disco: ele deixaria cópia da folha fora da pasta do folha-acre.
       temp_directory: '',
       autoinstall_known_extensions: 'false',
     });
@@ -133,14 +130,17 @@ const MONTH = "printf('%04d-%02d', ano, mes)";
 export const careersSql = (files: PayrollFiles) =>
   `SELECT cargo, any_value(carreira) AS career FROM ${csv(files, 'classif_cargos.csv')} WHERE tipo_cargo = 'efetivo' GROUP BY cargo`;
 
+/** "NOME — matrícula 123": o nome sozinho juntaria homônimos. */
+const personSql = (table: string) => `coalesce(trim(${table}.nome), '(sem nome)') || ' — matrícula ' || trim(${table}.matricula)`;
+
 /** Um vínculo por mês, com as dimensões já classificadas. */
 function bondsSql(files: PayrollFiles, months: readonly string[]): string {
   const cleaned = String.raw`regexp_replace(regexp_replace(regexp_replace(
     trim(regexp_replace(coalesce(v.cargo_efetivo, v.cargo_comissao), '\s*-?\s*C(LA|AL)SSE\s+(ESPECIAL|[IVX]+|\d+)\s*$', '')),
     '(\d+)\s*-?\s*H\b', '\1H', 'g'), '\b(PS|PE|P)-(\d)\b', '\1\2', 'g'), '([A-Z]\d)-(\d+H)\b', '\1 \2', 'g')`;
   return `
-    SELECT ${MONTH} AS month, v.matricula, v.contrato, v.sigla AS organization, v.orgao AS organizationName,
-           v.lotacao AS workplace, v.situacao AS situation, v.tipo_contrato AS contractType,
+    SELECT ${MONTH} AS month, v.matricula, v.contrato, ${personSql('v')} AS person, v.sigla AS organization, v.orgao AS organizationName,
+           v.admissao AS admission, v.lotacao AS workplace, v.situacao AS situation, v.tipo_contrato AS contractType,
            CASE WHEN v.cargo_efetivo IS NULL AND v.cargo_comissao IS NULL
                 THEN CASE WHEN v.situacao = 'PENSIONISTA' THEN 'Pensionistas (sem cargo)' ELSE '(sem cargo)' END
                 ELSE ${cleaned} END AS position,
@@ -171,7 +171,7 @@ export function stateRowsSql(files: PayrollFiles, months: readonly string[], byP
        FROM ${monthly(files, months, 'folhas')}`;
   return `
     SELECT b.* EXCLUDE (matricula, contrato), m.* EXCLUDE (month, matricula, contrato),
-           hash(b.matricula) AS person, hash(b.matricula, b.contrato) AS bond,
+           hash(b.matricula) AS pid, hash(b.matricula, b.contrato) AS bond,
            CASE WHEN m.payrollType = 'NORMAL' THEN m.gross ELSE 0 END AS normal
     FROM (${bondsSql(files, months)}) b JOIN (${money}) m USING (month, matricula, contrato)`;
 }
@@ -186,14 +186,14 @@ export function powersRowsSql(
     .map(({ branch, months }) => `(p.orgao = ${quote(branch)} AND p.ano_mes IN (${months.map(quote).join(', ')}))`)
     .join(' OR ');
   const people = `
-    SELECT p.ano_mes AS month, p.orgao AS branch, p.quadro AS staff, p.matricula, p.cargo AS position,
+    SELECT p.ano_mes AS month, p.orgao AS branch, p.quadro AS staff, p.matricula, ${personSql('p')} AS person, p.cargo AS position,
            p.lotacao AS workplace, p.bruto AS gross, p.descontos AS deductions
     FROM ${parquet(files, 'poderes', 'folha.parquet')} p WHERE ${chosen}`;
   if (!byPayItem) {
-    return `SELECT * EXCLUDE (matricula), hash(branch, matricula) AS person, hash(branch, staff, matricula) AS bond, gross AS normal FROM (${people})`;
+    return `SELECT * EXCLUDE (matricula), hash(branch, matricula) AS pid, hash(branch, staff, matricula) AS bond, gross AS normal FROM (${people})`;
   }
   return `
-    SELECT p.* EXCLUDE (matricula, gross, deductions), hash(p.branch, p.matricula) AS person, hash(p.branch, p.staff, p.matricula) AS bond,
+    SELECT p.* EXCLUDE (matricula, gross, deductions), hash(p.branch, p.matricula) AS pid, hash(p.branch, p.staff, p.matricula) AS bond,
            c.componente AS payItem, c.grupo AS payItemGroup, c.tipo AS kind, 0 AS normal,
            CASE WHEN c.tipo = 'C' THEN c.valor ELSE 0 END AS gross, CASE WHEN c.tipo = 'D' THEN c.valor ELSE 0 END AS deductions
     FROM (${people}) p JOIN ${parquet(files, 'poderes', 'componentes.parquet')} c
@@ -201,11 +201,10 @@ export function powersRowsSql(
 }
 
 export interface PayrollGroupRow {
-  /** Um valor por dimensão pedida; vazio na linha que junta os grupos pequenos. */
+  /** Um valor por dimensão pedida. */
   keys: string[];
   /** `C` crédito, `D` desconto; só quando se agrupa por verba. */
   kind: string | null;
-  others: boolean;
   people: number;
   bonds: number;
   gross: number;
@@ -215,42 +214,31 @@ export interface PayrollGroupRow {
   median: number | null;
 }
 
-/** Soma por até duas dimensões. Os grupos pequenos já saem juntos do banco, com a contagem exata. */
+/** Soma por até duas dimensões. */
 export async function sumPayroll(
   files: PayrollFiles,
   rowsSql: string,
   where: readonly string[],
   dimensions: readonly string[],
   withKind: boolean,
-): Promise<{ rows: PayrollGroupRow[]; small: { keys: string[]; people: number }[] }> {
+): Promise<PayrollGroupRow[]> {
   const keys = dimensions.map((_, index) => `k${index}`);
   const picked = dimensions.map((dimension, index) => `coalesce(${dimension}, ${quote(NO_INFO)}) AS k${index}, `).join('');
-  const kind = withKind ? 'kind' : "'-'";
-  const groupKeys = [...keys, 'kind'];
-  const same = groupKeys.map((key) => `u.${key} = s.${key}`).join(' AND ');
   const result = await query(
     files,
     `WITH units AS (
-       SELECT ${picked}${kind} AS kind, CAST(replace(month, '-', '') AS INTEGER) AS period, person, bond,
+       SELECT ${picked}${withKind ? 'kind' : "'-'"} AS kind, CAST(replace(month, '-', '') AS INTEGER) AS period, pid, bond,
               CAST(sum(gross) AS DOUBLE) AS gross, CAST(sum(deductions) AS DOUBLE) AS deductions, CAST(sum(normal) AS DOUBLE) AS normal
        FROM (${rowsSql}) ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} GROUP BY ALL
-     ), sizes AS (SELECT ${groupKeys.join(', ')}, count(DISTINCT person) AS size FROM units GROUP BY ALL),
-     marked AS (
-       SELECT u.* EXCLUDE (${groupKeys.join(', ')}), u.kind AS kind, s.size < ${MIN_PEOPLE} AS others,
-              ${keys.map((key) => `CASE WHEN s.size < ${MIN_PEOPLE} THEN '' ELSE u.${key} END AS ${key}, `).join('')}
-              CASE WHEN u.kind = 'D' THEN u.deductions ELSE nullif(u.gross, 0) END AS amount
-       FROM units u JOIN sizes s ON ${same}
-     )
-     SELECT ${groupKeys.join(', ')}, others, CAST(count(DISTINCT person) AS INTEGER) AS people,
-            CAST(count(DISTINCT bond) AS INTEGER) AS bonds, CAST(sum(gross) AS DOUBLE) AS gross,
-            CAST(sum(deductions) AS DOUBLE) AS deductions, CAST(sum(normal) AS DOUBLE) AS normal,
-            CAST(avg(amount) AS DOUBLE) AS average, CAST(median(amount) AS DOUBLE) AS median
-     FROM marked GROUP BY ALL`,
+     ), amounts AS (SELECT *, CASE WHEN kind = 'D' THEN deductions ELSE nullif(gross, 0) END AS amount FROM units)
+     SELECT ${[...keys, 'kind'].join(', ')}, CAST(count(DISTINCT pid) AS INTEGER) AS people,
+            CAST(count(DISTINCT bond) AS INTEGER) AS bonds, sum(gross) AS gross, sum(deductions) AS deductions,
+            sum(normal) AS normal, avg(amount) AS average, median(amount) AS median
+     FROM amounts GROUP BY ALL`,
   );
-  const rows = result.map((row) => ({
+  return result.map((row) => ({
     keys: keys.map((key) => String(row[key])),
     kind: row.kind === '-' ? null : String(row.kind),
-    others: row.others === true,
     people: Number(row.people),
     bonds: Number(row.bonds),
     gross: Number(row.gross),
@@ -259,48 +247,36 @@ export async function sumPayroll(
     average: row.average === null ? null : Number(row.average),
     median: row.median === null ? null : Number(row.median),
   }));
-  const small =
-    dimensions.length > 0 && rows.some((row) => row.others)
-      ? await query(
-          files,
-          `SELECT ${keys.join(', ')}, CAST(count(DISTINCT person) AS INTEGER) AS people
-           FROM (SELECT ${picked}person FROM (${rowsSql}) ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''})
-           GROUP BY ALL HAVING count(DISTINCT person) < ${MIN_PEOPLE} ORDER BY people DESC, ${keys.join(', ')} LIMIT 30`,
-        )
-      : [];
-  return { rows, small: small.map((row) => ({ keys: keys.map((key) => String(row[key])), people: Number(row.people) })) };
 }
 
-type Protected = Pick<PayrollGroupRow, 'kind' | 'others' | 'people' | 'bonds' | 'gross' | 'deductions' | 'normal' | 'average' | 'median'>;
-
-/**
- * Se nem juntos os grupos pequenos chegam ao mínimo, total menos o resto entregaria o valor
- * deles: o menor grupo visível entra na mesma linha até haver gente suficiente.
- */
-export function foldSmall<T extends Protected>(rows: readonly T[]): T[] {
-  const kinds = [...new Set(rows.map((row) => row.kind))];
-  return kinds.flatMap((kind) => {
-    const visible = rows.filter((row) => row.kind === kind && !row.others).sort((a, b) => b.people - a.people);
-    const others = rows.filter((row) => row.kind === kind && row.others);
-    if (others.length === 0) return visible;
-    const merged = others.reduce((total, row) => join2(total, row));
-    if (merged.people >= MIN_PEOPLE) return [...visible, merged];
-    const smallest = visible.pop();
-    // Sem outro grupo, o total também é pequeno e ninguém o mostra.
-    return smallest ? [...visible, join2(merged, smallest)] : [];
-  });
+/** Nomes de todos os meses: quem já saiu da folha também precisa ser achado. */
+export async function peopleOf(files: PayrollFiles, powers = false): Promise<string[]> {
+  const from = powers ? parquet(files, 'poderes', 'folha.parquet') : monthly(files, files.months, 'vinculos');
+  const rows = await query(files, `SELECT DISTINCT ${personSql('v')} AS value FROM ${from} v ORDER BY 1`);
+  return rows.map((row) => String(row.value));
 }
 
-const join2 = <T extends Protected>(a: T, b: T): T => ({
-  ...a,
-  people: a.people + b.people,
-  bonds: a.bonds + b.bonds,
-  gross: a.gross + b.gross,
-  deductions: a.deductions + b.deductions,
-  normal: a.normal + b.normal,
-  average: null,
-  median: null,
-});
+/** Situação funcional de cada vínculo no último mês do período em que a pessoa aparece. */
+export function bondDetails(files: PayrollFiles, months: readonly string[], people: readonly string[]) {
+  return query(
+    files,
+    `SELECT person, CAST(contrato AS VARCHAR) AS bond, max(month) AS month, arg_max(organization, month) AS organization, arg_max(workplace, month) AS workplace,
+            arg_max(position, month) AS position, arg_max(career, month) AS career, arg_max(contractType, month) AS contractType,
+            arg_max(situation, month) AS situation, CAST(arg_max(admission, month) AS VARCHAR) AS admission
+     FROM (${bondsSql(files, months)}) WHERE person IN (${people.map(quote).join(', ')})
+     GROUP BY person, contrato ORDER BY person, contrato LIMIT 30`,
+  );
+}
+
+/** Meses em que essas pessoas aparecem na folha. */
+export async function monthsOf(files: PayrollFiles, people: readonly string[]): Promise<string[]> {
+  const rows = await query(
+    files,
+    `SELECT DISTINCT ${MONTH} AS month FROM ${monthly(files, files.months, 'vinculos')} v
+     WHERE ${personSql('v')} IN (${people.map(quote).join(', ')}) ORDER BY 1`,
+  );
+  return rows.map((row) => String(row.month));
+}
 
 /** Valores que existem numa dimensão, para trocar o que o modelo escreveu por eles. */
 export async function valuesOf(files: PayrollFiles, rowsSql: string, dimension: string): Promise<string[]> {

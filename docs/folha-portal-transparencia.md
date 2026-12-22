@@ -395,8 +395,9 @@ versão publicada, em `~/folha-acre-deploy/current/app/dist/data`. **Publicou um
 ele já vale no assistente.** Noutra máquina, aponte `PAYROLL_DATA_DIR` para a pasta `app/public/data`.
 
 - Consultas: `get_payroll`, `get_payroll_movement`, `get_pensions` e `get_powers_payroll`.
-- Só saem somas. Nome nunca é lido, e grupo com menos de 5 pessoas vem sem valor (a mesma regra da
-  página pública do folha-acre), porque a resposta passa por um provedor de IA externo.
+- A consulta por pessoa (nome ou matrícula) é permitida desde 2026-12-22, por decisão do dono do
+  produto: são dados que o Portal da Transparência já publica. O assistente é restrito à SEPLAN, mas a
+  resposta passa pelo provedor de IA escolhido.
 - Carreira, cargo e tipo de verba repetem `views_classificacao.sql` do folha-acre: mudou lá, mude aqui.
 - Sem a pasta, ou para um mês que ela ainda não tem, `get_payroll` usa o resumo do banco
   (`PayrollSnapshot`).

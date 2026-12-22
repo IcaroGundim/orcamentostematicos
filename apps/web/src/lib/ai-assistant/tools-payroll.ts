@@ -4,8 +4,8 @@ import type { AssistantDataSource } from './data-sources';
 import { FilterError, round2 } from './execution-query';
 import type { ToolExecutionOutput } from './harness';
 import {
-  MIN_PEOPLE, NO_INFO, OTHERS,
-  careersSql, foldSmall, organizationsIn, parquet, payrollFiles, powerBranches, powersRowsSql, query, quote,
+  NO_INFO,
+  bondDetails, careersSql, monthsOf, organizationsIn, parquet, payrollFiles, peopleOf, powerBranches, powersRowsSql, query, quote,
   stateRowsSql, sumPayroll, valuesOf,
   type PayrollFiles, type PayrollGroupRow,
 } from './payroll-store';
@@ -15,7 +15,6 @@ import {
 import { prepareSearchText, resolveEntity, searchItems } from './text-search';
 import { choiceArg, flagArg, limitArg, numberArg, orderArg, plural, textArg, yearArg, type Args } from './tool-args';
 
-const HIDDEN = `Valor não mostrado: menos de ${MIN_PEOPLE} pessoas.`;
 const SOURCE = 'Portal da Transparência, base detalhada do projeto folha-acre';
 const isPayItem = (dimension: string) => dimension === 'payItem' || dimension === 'payItemGroup';
 const monthName = (month: string) => `${month.slice(5)}/${month.slice(0, 4)}`;
@@ -49,6 +48,29 @@ async function organizationFilter(files: PayrollFiles, months: readonly string[]
   );
 }
 
+/** Pessoa pelo nome ou pela matrícula, em qualquer mês da base. */
+async function personFilter(files: PayrollFiles, text: string, powers = false): Promise<string[]> {
+  const all = await peopleOf(files, powers);
+  // Matrícula vale inteira: "123" não pode trazer também a 1234.
+  const id = text.replace(/^matr[ií]cula\s*/i, '').trim().toLowerCase();
+  const exact = all.filter((name) => name.split(' — matrícula ').at(-1)!.toLowerCase() === id);
+  if (exact.length > 0) return exact;
+  const found = searchItems(all, text, prepareSearchText);
+  if (found.mode !== 'all' || found.items.length === 0) {
+    throw new FilterError(
+      `Ninguém com "${text}" ${powers ? 'na folha dos outros Poderes. Os servidores do Executivo estão em get_payroll' : 'na folha do Executivo. ALEAC, MPAC, TCE-AC e TJAC estão em get_powers_payroll'}. Confira a grafia ou use só parte do nome.`,
+      found.items.slice(0, 12).map((name) => ({ name })),
+    );
+  }
+  if (found.items.length > 200) {
+    const plain = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const same = found.items.filter((name) => plain(name.split(' — matrícula ')[0]!) === plain(text));
+    if (same.length > 0) return same;
+  }
+  if (found.items.length > 200) throw new FilterError(`"${text}" serve para ${found.items.length} pessoas. Use mais um nome ou a matrícula.`);
+  return found.items;
+}
+
 async function textFilter(files: PayrollFiles, rowsSql: string, dimension: string, text: string): Promise<string[]> {
   const values = await valuesOf(files, rowsSql, dimension);
   const found = searchItems(values, text, prepareSearchText);
@@ -62,27 +84,19 @@ const listed = (values: readonly string[]) =>
 
 // ── Apresentação ─────────────────────────────────────────────────────────────
 
-const present = (row: PayrollGroupRow, byPayItem: boolean) =>
-  row.people < MIN_PEOPLE
-    ? { people: row.people, hidden: HIDDEN }
-    : {
-        people: row.people,
-        bonds: row.bonds,
-        ...(byPayItem
-          ? { credits: round2(row.gross), discounts: round2(row.deductions) }
-          : {
-              gross: round2(row.gross),
-              deductions: round2(row.deductions),
-              net: round2(row.gross - row.deductions),
-            }),
-        ...(row.average === null ? {} : { average: round2(row.average), median: round2(row.median ?? 0) }),
-      };
+const present = (row: PayrollGroupRow, byPayItem: boolean) => ({
+  people: row.people,
+  bonds: row.bonds,
+  ...(byPayItem
+    ? { credits: round2(row.gross), discounts: round2(row.deductions) }
+    : { gross: round2(row.gross), deductions: round2(row.deductions), net: round2(row.gross - row.deductions) }),
+  ...(row.average === null || row.people < 2 ? {} : { average: round2(row.average), median: round2(row.median ?? 0) }),
+});
 
 function sortRows(rows: PayrollGroupRow[], args: Args, monthIndex: number) {
   if (monthIndex >= 0) {
     return rows.sort(
       (a, b) =>
-        Number(a.others) - Number(b.others) ||
         a.keys[monthIndex]!.localeCompare(b.keys[monthIndex]!) ||
         b.gross + b.deductions - a.gross - a.deductions,
     );
@@ -95,10 +109,10 @@ function sortRows(rows: PayrollGroupRow[], args: Args, monthIndex: number) {
     : sortBy === 'deductions' ? row.deductions
     : row.kind === 'D' ? row.deductions
     : row.gross;
-  return rows.sort((a, b) => Number(a.others) - Number(b.others) || direction * (measure(b) - measure(a)));
+  return rows.sort((a, b) => direction * (measure(b) - measure(a)));
 }
 
-/** Total e grupos de um recorte, com a proteção dos grupos pequenos. */
+/** Total e grupos de um recorte, na mesma forma para as duas folhas. */
 async function summarize(
   files: PayrollFiles,
   rowsSql: string,
@@ -108,30 +122,22 @@ async function summarize(
   byPayItem: boolean,
   perMonthNormal: boolean,
 ) {
-  const total = (await sumPayroll(files, rowsSql, where, [], false)).rows[0];
+  const total = (await sumPayroll(files, rowsSql, where, [], false))[0];
   if (!total) throw new FilterError('Nenhum pagamento com esses filtros neste período.');
-  const totals = {
-    ...present(total, byPayItem),
-    ...(total.people >= MIN_PEOPLE && perMonthNormal ? { normalPayrollGross: round2(total.normal) } : {}),
-  };
-  if (dimensions.length === 0 || total.people < MIN_PEOPLE) return { totals };
+  const totals = { ...present(total, byPayItem), ...(perMonthNormal ? { normalPayrollGross: round2(total.normal) } : {}) };
+  if (dimensions.length === 0) return { totals };
 
-  const grouped = await sumPayroll(files, rowsSql, where, dimensions, dimensions.some(isPayItem));
   const monthIndex = dimensions.indexOf('month');
-  const rows = sortRows(foldSmall(grouped.rows), args, monthIndex);
-  const limit = limitArg(args, monthIndex >= 0 ? 60 : 20, 120);
+  const rows = sortRows(await sumPayroll(files, rowsSql, where, dimensions, dimensions.some(isPayItem)), args, monthIndex);
   return {
     totals,
     totalGroups: rows.length,
-    groups: rows.slice(0, limit).map((row) => ({
-      ...(row.others ? { group: OTHERS } : Object.fromEntries(dimensions.map((dimension, i) => [dimension, row.keys[i]]))),
+    groups: rows.slice(0, limitArg(args, monthIndex >= 0 ? 60 : 20, 120)).map((row) => ({
+      ...Object.fromEntries(dimensions.map((dimension, i) => [dimension, row.keys[i]])),
       ...(row.kind ? { kind: row.kind === 'D' ? 'desconto' : 'crédito' } : {}),
       ...present(row, byPayItem),
-      ...(perMonthNormal && !row.others && monthIndex >= 0 ? { normalPayrollGross: round2(row.normal) } : {}),
+      ...(perMonthNormal && monthIndex >= 0 ? { normalPayrollGross: round2(row.normal) } : {}),
     })),
-    ...(grouped.small.length > 0
-      ? { smallGroups: { note: `${HIDDEN} Somados em "Demais".`, names: grouped.small.map(({ keys, people }) => `${keys.join(' / ')} (${people})`) } }
-      : {}),
   };
 }
 
@@ -164,6 +170,16 @@ export async function getPayroll(source: AssistantDataSource, args: Args): Promi
 
   const where: string[] = [];
   const applied: Record<string, unknown> = {};
+  const person = textArg(args, 'person');
+  const people = person ? await personFilter(files, person) : [];
+  if (person) {
+    const present = await monthsOf(files, people);
+    if (!present.some((item) => months.includes(item))) {
+      throw new FilterError(`${listed(people).join('; ')}: sem pagamento em ${monthName(months.at(-1)!)}. Aparece na folha de ${present.map(monthName).join(', ')}.`);
+    }
+    where.push(inList('person', people));
+    applied.person = listed(people);
+  }
   const organization = textArg(args, 'organization');
   if (organization) {
     const { code, name } = await organizationFilter(files, months, organization);
@@ -199,7 +215,9 @@ export async function getPayroll(source: AssistantDataSource, args: Args): Promi
       period: months.length === 1 ? monthName(months[0]!) : `${monthName(months[0]!)} a ${monthName(months.at(-1)!)} (soma de ${months.length} meses)`,
       applied,
       ...result,
+      ...(person ? { bondDetails: await bondDetails(files, months, people) } : {}),
       notes: [
+        ...(people.length > 1 ? ['O nome serve para mais de uma pessoa: os totais somam todas. Separe com groupBy person ou use a matrícula.'] : []),
         'people = pessoas distintas; bonds = vínculos. Uma pessoa pode ter mais de um vínculo e aparecer em mais de um grupo ou mês: não some pessoas.',
         byPayItem
           ? 'average e median: por vínculo que recebeu a verba, em cada mês. Créditos e descontos não se somam.'
@@ -238,7 +256,7 @@ async function payrollSummary(source: AssistantDataSource, args: Args, detailed:
   const groupBy =
     choiceArg(args, 'groupBy', PAYROLL_GROUPS) ?? (textArg(args, 'organization') ? 'organization' : textArg(args, 'position') ? 'position' : 'contractType');
   const dimension = SUMMARY_DIMENSIONS[groupBy];
-  const unsupported = ['career', 'workplace', 'situation', 'contractType', 'payrollType', 'payItem', 'thenBy', 'sumMonths'].filter(
+  const unsupported = ['person', 'career', 'workplace', 'situation', 'contractType', 'payrollType', 'payItem', 'thenBy', 'sumMonths'].filter(
     (key) => args[key] !== undefined && args[key] !== '' && args[key] !== false,
   );
   if (!dimension || unsupported.length > 0 || (search && groupBy === 'contractType')) {
@@ -253,7 +271,6 @@ async function payrollSummary(source: AssistantDataSource, args: Args, detailed:
     .map((group) => ({
       keys: [group.key, ...(group.secondaryKey ? [group.secondaryKey] : [])],
       kind: null,
-      others: group.headcount < MIN_PEOPLE,
       people: group.headcount,
       bonds: group.headcount,
       gross: group.grossTotal,
@@ -266,11 +283,10 @@ async function payrollSummary(source: AssistantDataSource, args: Args, detailed:
     ? searchItems(all, search, (group) => prepareSearchText(group.keys.join(' ')), { allowPartial: false }).items
     : all;
   if (matched.length === 0) throw new FilterError(`Nada com "${search}" na folha de ${snapshot.month}/${snapshot.year}.`);
-  const rows = sortRows(foldSmall(matched), args, -1);
-  const show = (row: { people: number; gross: number; deductions: number }) =>
-    row.people < MIN_PEOPLE
-      ? { bonds: row.people, hidden: HIDDEN }
-      : { bonds: row.people, gross: round2(row.gross), deductions: round2(row.deductions), net: round2(row.gross - row.deductions) };
+  const rows = sortRows([...matched], args, -1);
+  const show = (row: { people: number; gross: number; deductions: number }) => ({
+    bonds: row.people, gross: round2(row.gross), deductions: round2(row.deductions), net: round2(row.gross - row.deductions),
+  });
   const sum = (key: 'people' | 'gross' | 'deductions') => matched.reduce((total, row) => total + row[key], 0);
   return {
     data: {
@@ -280,7 +296,7 @@ async function payrollSummary(source: AssistantDataSource, args: Args, detailed:
       statewide: show({ people: snapshot.headcount, gross: snapshot.grossTotal, deductions: snapshot.deductionsTotal }),
       ...(search ? { search, matchedTotals: show({ people: sum('people'), gross: sum('gross'), deductions: sum('deductions') }) } : {}),
       totalGroups: rows.length,
-      groups: rows.slice(0, limitArg(args, 20, 120)).map((row) => ({ name: row.others ? OTHERS : row.keys.join(' / '), ...show(row) })),
+      groups: rows.slice(0, limitArg(args, 20, 120)).map((row) => ({ name: row.keys.join(' / '), ...show(row) })),
       availableMonths,
     },
     summary: `Folha de ${snapshot.month}/${snapshot.year}: ${plural(rows.length, 'grupo', 'grupos')}`,
@@ -412,10 +428,7 @@ export async function getPensions(_source: AssistantDataSource, args: Args): Pro
     return [...groups]
       .sort((a, b) => b[1].benefit - a[1].benefit)
       .slice(0, limitArg(args, 40, 60))
-      .map(([name, item]) =>
-        item.bonds < MIN_PEOPLE
-          ? { name, bonds: item.bonds, hidden: HIDDEN }
-          : {
+      .map(([name, item]) => ({
               name,
               bonds: item.bonds,
               regularPay: round2(item.benefit),
@@ -423,8 +436,7 @@ export async function getPensions(_source: AssistantDataSource, args: Args): Pro
               insuredContributionCivil: round2(item.civil),
               insuredContributionMilitary: round2(item.military),
               retentionAllowanceBonds: item.allowance,
-            },
-      );
+      }));
   };
   return {
     data: {
@@ -474,6 +486,12 @@ export async function getPowersPayroll(_source: AssistantDataSource, args: Args)
   const rowsSql = powersRowsSql(files, periods, byPayItem);
   const where: string[] = [];
   const applied: Record<string, unknown> = branch ? { branch } : {};
+  const person = textArg(args, 'person');
+  if (person) {
+    const people = await personFilter(files, person, true);
+    where.push(inList('person', people));
+    applied.person = listed(people);
+  }
   for (const key of ['staff', 'position', 'workplace', 'payItem'] as const) {
     const value = textArg(args, key);
     if (!value) continue;
@@ -482,11 +500,11 @@ export async function getPowersPayroll(_source: AssistantDataSource, args: Args)
     applied[key] = listed(values);
   }
   // Sem recorte pedido, cada Poder em separado: os meses mais recentes deles não coincidem.
-  const chosen = dimensions.length === 0 && !branch ? ['branch'] : dimensions;
+  const chosen = dimensions.length === 0 && !branch && !person ? ['branch'] : dimensions;
   const result = await summarize(files, rowsSql, where, chosen, args, byPayItem, false);
   const last = new Set(periods.map((item) => item.months.at(-1)));
   // Somar abril de um órgão com setembro de outro daria um total que não é de mês nenhum.
-  const { totals, ...groups } = result;
+  const { totals, ...groups } = result as typeof result & { groups?: unknown };
   return {
     data: {
       source: 'Portais de transparência de cada órgão, base do projeto folha-acre',
@@ -513,7 +531,7 @@ export async function getPowersPayroll(_source: AssistantDataSource, args: Args)
 
 // ── Busca geral ──────────────────────────────────────────────────────────────
 
-/** Onde o termo aparece no mês mais recente: órgãos, carreiras, cargos, lotações e verbas. */
+/** Onde o termo aparece: órgãos, carreiras, cargos, lotações e verbas do último mês, e pessoas de todos. */
 export async function searchPayroll(text: string) {
   const files = await payrollFiles();
   if (!files) return null;
@@ -536,5 +554,10 @@ export async function searchPayroll(text: string) {
   for (const [key, sql] of pairs) {
     add(key, searchItems(await valuesOf(files, sql, key), text, prepareSearchText, { allowPartial: false }).items);
   }
+  const named = async (powers: boolean) =>
+    searchItems(await peopleOf(files, powers), text, prepareSearchText, { allowPartial: false }).items;
+  add('person', await named(false));
+  const others = await named(true);
+  if (others.length > 0) found['person (get_powers_payroll)'] = { total: others.length, top: others.slice(0, 5) };
   return Object.keys(found).length > 0 ? { next: 'get_payroll', reference: monthName(months[0]!), filters: found } : null;
 }

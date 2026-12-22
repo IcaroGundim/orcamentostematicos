@@ -18,7 +18,7 @@ import {
 } from './execution-query';
 import type { ToolExecutionOutput } from './harness';
 import { prepareSearchText, searchItems, type NamedEntity } from './text-search';
-import { MIN_PEOPLE, payrollFiles } from './payroll-store';
+import { payrollFiles } from './payroll-store';
 import { searchPayroll } from './tools-payroll';
 import { clip, plural, textArg, yearArg, type Args } from './tool-args';
 import { presentProcurement, presentSupplier, procurementSearchText, searchSuppliers } from './tools-procurement';
@@ -63,7 +63,7 @@ export async function getDataCoverage(source: AssistantDataSource): Promise<Tool
         })),
       },
       payroll: {
-        content: 'Folha do Executivo no Portal da Transparência, só agregados.',
+        content: 'Folha do Executivo no Portal da Transparência: o detalhe tem pessoa, cargo, lotação e verba; o resumo, só somas.',
         detailedMonths: detailedPayroll?.months ?? [],
         summaryMonths: payroll.map((item) => ({ year: item.year, month: item.month, headcount: item.headcount })),
       },
@@ -75,7 +75,7 @@ export async function getDataCoverage(source: AssistantDataSource): Promise<Tool
         'Pagamentos por fornecedor e CNPJ',
         'Execução da despesa mês a mês (cada QDD é uma posição única)',
         'Receita por órgão ou fonte',
-        'Dados pessoais de servidores',
+        'CPF e dados pessoais de servidores além do que a folha publica',
       ],
     },
     summary: `${plural(exercises.length, 'exercício', 'exercícios')} no QDD, mais receitas, folha, licitações e entregas`,
@@ -246,7 +246,7 @@ const DOMAINS: Record<string, DomainSearch> = {
           dimension: group.dimension,
           name: group.key,
           headcount: group.headcount,
-          ...(group.headcount >= MIN_PEOPLE ? { gross: round2(group.grossTotal) } : {}),
+          gross: round2(group.grossTotal),
         })),
     };
   },

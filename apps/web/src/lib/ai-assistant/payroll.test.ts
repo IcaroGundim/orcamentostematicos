@@ -8,7 +8,6 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 
 import type { AssistantDataSource } from './data-sources';
-import { foldSmall, type PayrollGroupRow } from './payroll-store';
 import type { Args } from './tool-args';
 import { getPayroll, getPayrollMovement, getPensions, getPowersPayroll, pickMonths, searchPayroll } from './tools-payroll';
 
@@ -39,9 +38,9 @@ beforeAll(async () => {
              CASE WHEN i <= 12 THEN 'SECRETARIA DA EDUCACAO' ELSE 'SECRETARIA DE SAUDE' END AS orgao,
              CASE WHEN i <= 12 THEN 'SEE' ELSE 'SESACRE' END AS sigla, 'SETOR ' || (i % 2) AS lotacao,
              CASE WHEN i <= 6 THEN 'PROFESSOR PS-2 30 H - CLASSE II' WHEN i <= 12 THEN 'PROFESSOR PS2 30H' WHEN i <= 18 THEN 'ENFERMEIRO' ELSE 'CARGO RARO' END AS cargo_efetivo,
-             NULL::VARCHAR AS cargo_comissao, 'EFETIVO' AS tipo_contrato, 'ATIVO' AS situacao
+             NULL::VARCHAR AS cargo_comissao, DATE '2020-01-01' AS admissao, 'EFETIVO' AS tipo_contrato, 'ATIVO' AS situacao
       FROM range(1, 21) t(i)
-      UNION ALL SELECT 2026, ${month}, 'MAT1', 2, 'NOME SECRETO 1', 'SECRETARIA DA EDUCACAO', 'SEE', 'SETOR 1', 'PROFESSOR PS2 30H', NULL, 'EFETIVO', 'ATIVO'`);
+      UNION ALL SELECT 2026, ${month}, 'MAT1', 2, 'NOME SECRETO 1', 'SECRETARIA DA EDUCACAO', 'SEE', 'SETOR 1', 'PROFESSOR PS2 30H', NULL, DATE '2020-01-01', 'EFETIVO', 'ATIVO'`);
     await db.run(`COPY v TO ${out(`2026-0${month}/vinculos.parquet`)} (FORMAT parquet)`);
     await db.run(`COPY (SELECT ano, mes, matricula, contrato, 'NORMAL' AS tipo_folha_grupo, 100::DECIMAL(18,2) AS bruto, 10::DECIMAL(18,2) AS desconto FROM v
       UNION ALL SELECT ano, mes, matricula, contrato, 'DECIMO', 50, 0 FROM v WHERE mes = 2) TO ${out(`2026-0${month}/folhas.parquet`)} (FORMAT parquet)`);
@@ -87,22 +86,34 @@ describe('folha detalhada', () => {
     expect((await ask(getPayroll, { sumMonths: true })).totals).toMatchObject({ people: 20, gross: 5250 });
   });
 
-  it('junta grafias do mesmo cargo e não mostra valor de grupo pequeno', async () => {
+  it('junta grafias do mesmo cargo', async () => {
     const data = await ask(getPayroll, { groupBy: 'position', month: 1, year: 2026 });
-    expect(data.groups[0]).toMatchObject({ position: 'PROFESSOR PS2 30H', people: 12, bonds: 13, gross: 1300 });
-    // Os 2 do cargo raro sozinhos seriam deduzidos do total: entram com o menor grupo visível.
-    expect(data.groups[1]).toMatchObject({ group: expect.stringContaining('Demais'), people: 8, gross: 800 });
-    expect(data.smallGroups.names).toEqual(['CARGO RARO (2)']);
-    const rare = await ask(getPayroll, { position: 'raro' });
-    expect(rare.totals).toEqual({ people: 2, hidden: expect.any(String) });
-    expect(rare.groups).toBeUndefined();
+    expect(data.groups).toMatchObject([
+      { position: 'PROFESSOR PS2 30H', people: 12, bonds: 13, gross: 1300 },
+      { position: 'ENFERMEIRO', people: 6, gross: 600 },
+      { position: 'CARGO RARO', people: 2, gross: 200 },
+    ]);
   });
 
-  it('nome e matrícula nunca saem, em nenhum recorte', async () => {
-    for (const groupBy of ['organization', 'workplace', 'career', 'position', 'payItem', 'payItemGroup', 'payrollType']) {
-      expect(JSON.stringify(await ask(getPayroll, { groupBy }))).not.toMatch(/NOME SECRETO|MAT\d/);
-    }
-    expect(JSON.stringify(await ask(getPowersPayroll, { groupBy: 'position' }))).not.toMatch(/NOME SECRETO|P\d/);
+  it('acha a pessoa pelo nome ou pela matrícula, com vínculos, verbas e meses', async () => {
+    const data = await ask(getPayroll, { person: 'mat1' });
+    expect(data.totals).toMatchObject({ people: 1, bonds: 2, gross: 300, net: 280 });
+    expect(data.applied.person).toEqual(['NOME SECRETO 1 — matrícula MAT1']);
+    expect(data.bondDetails).toMatchObject([{ bond: '1', organization: 'SEE', admission: '2020-01-01' }, { bond: '2' }]);
+    expect((await ask(getPayroll, { person: 'mat1', groupBy: 'payItem' })).groups).toMatchObject([
+      { payItem: 'VENCIMENTO', credits: 160 }, { payItem: 'ADIC PLANTAO', credits: 40 }, { payItem: 'IRRF', discounts: 20 },
+    ]);
+    expect(() => JSON.stringify(data)).not.toThrow();
+    expect((await ask(getPayroll, { person: 'mat1', groupBy: 'month' })).groups).toHaveLength(2);
+    expect((await ask(getPayroll, { groupBy: 'person', limit: 1 })).groups).toMatchObject([{ person: 'NOME SECRETO 1 — matrícula MAT1' }]);
+  });
+
+  it('avisa de homônimos e de quem não existe', async () => {
+    const data = await ask(getPayroll, { person: 'nome secreto' });
+    expect(data.notes[0]).toContain('mais de uma pessoa');
+    await expect(getPayroll(source, { person: 'fulano inexistente' })).rejects.toThrow('get_powers_payroll');
+    expect(await ask(getPowersPayroll, { person: 'nome secreto', branch: 'TJAC', groupBy: 'person' })).toMatchObject({ totalGroups: 6 });
+    expect(await searchPayroll('mat20')).toMatchObject({ filters: { person: { total: 1 } } });
   });
 
   it('consulta por verba sem multiplicar valores nem somar crédito com desconto', async () => {
@@ -122,10 +133,11 @@ describe('folha detalhada', () => {
     expect(() => pickMonths(['2026-01'], { month: 5 }, true)).toThrow();
   });
 
-  it('mês que só tem resumo usa o banco, com a mesma proteção', async () => {
+  it('mês que só tem resumo usa o banco', async () => {
     const data = await ask(getPayroll, { year: 2026, month: 3 });
-    expect(data).toMatchObject({ source: expect.stringContaining('resumo'), statewide: { gross: 900 }, totalGroups: 1 });
-    expect(data.groups[0]).toMatchObject({ name: expect.stringContaining('Demais'), bonds: 9, gross: 900 });
+    expect(data).toMatchObject({ source: expect.stringContaining('resumo'), statewide: { gross: 900 }, totalGroups: 2 });
+    expect(data.groups[1]).toMatchObject({ name: 'ELETIVO', bonds: 1, gross: 100 });
+    await expect(getPayroll(source, { year: 2026, month: 3, person: 'secreto' })).rejects.toThrow('Meses com detalhe');
     await expect(getPayroll(source, { year: 2026, month: 3, payItem: 'plantão' })).rejects.toThrow('Meses com detalhe');
   });
 
@@ -155,7 +167,7 @@ describe('demais consultas da folha', () => {
   it('aposentadoria nova é fluxo e não entra no estoque', async () => {
     const [month] = (await ask(getPensions, { groupBy: 'career' })).months;
     expect(month.newRetirements).toBe(3);
-    expect(month.groups).toMatchObject([{ name: 'Enfermagem', bonds: 40, regularPay: 4000 }, { name: 'Magistério', bonds: 2, hidden: expect.any(String) }]);
+    expect(month.groups).toMatchObject([{ name: 'Enfermagem', bonds: 40, regularPay: 4000 }, { name: 'Magistério', bonds: 2, regularPay: 900 }]);
   });
 
   it('Poderes com meses diferentes não recebem um total só', async () => {
@@ -168,10 +180,5 @@ describe('demais consultas da folha', () => {
 
   it('a busca geral mostra em que filtro o termo aparece', async () => {
     expect(await searchPayroll('plantão')).toMatchObject({ next: 'get_payroll', filters: { payItem: { total: 1 } } });
-  });
-
-  it('grupo pequeno sem companhia some em vez de aparecer', () => {
-    const row = { keys: [''], kind: null, others: true, people: 2, bonds: 2, gross: 9, deductions: 0, normal: 0, average: 1, median: 1 } as PayrollGroupRow;
-    expect(foldSmall([row])).toEqual([]);
   });
 });

@@ -1,9 +1,9 @@
 /** Recortes e filtros da folha que o modelo pode pedir (puro). */
 
 export const PAYROLL_GROUPS = [
-  'month', 'organization', 'workplace', 'situation', 'contractType', 'career', 'position', 'payrollType', 'payItem', 'payItemGroup',
+  'month', 'organization', 'workplace', 'situation', 'contractType', 'career', 'position', 'payrollType', 'payItem', 'payItemGroup', 'person',
 ] as const;
-export const POWERS_GROUPS = ['branch', 'month', 'staff', 'position', 'workplace', 'payItem', 'payItemGroup'] as const;
+export const POWERS_GROUPS = ['branch', 'month', 'staff', 'position', 'workplace', 'payItem', 'payItemGroup', 'person'] as const;
 export const PAYROLL_SORTS = ['gross', 'deductions', 'people', 'average'] as const;
 export const SITUATIONS = ['ATIVO', 'INATIVO', 'PENSIONISTA', 'EXONERADO/RESCISO'] as const;
 export const CONTRACT_TYPES = [

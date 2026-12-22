@@ -39,6 +39,7 @@ const GROUPS: Record<string, string> = {
   payItemGroup: 'por tipo de verba',
   branch: 'por órgão',
   staff: 'por quadro',
+  person: 'por pessoa',
   segment: 'por grupo de segurados',
 };
 
@@ -99,6 +100,7 @@ const PARTS: Array<[key: string, describe: (value: string, args: Record<string, 
     (value) => PROCUREMENT_SITUATION_LABELS[value as keyof typeof PROCUREMENT_SITUATION_LABELS] ?? PAYROLL_SITUATION_LABELS[value] ?? null,
   ],
   ['branch', (value) => value],
+  ['person', searched],
   ['staff', (value) => `quadro ${value}`],
   ['workplace', (value) => `lotação ${value}`],
   ['career', (value) => `carreira ${value}`],

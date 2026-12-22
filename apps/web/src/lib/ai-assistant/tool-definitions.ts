@@ -65,7 +65,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     name: 'search_all_data',
     label: 'Busca em todas as bases',
     description:
-      'Procura um assunto, nome ou número em todas as bases de uma vez: órgãos e unidades, ações do QDD, fontes, elementos e funções, licitações e contratos, fornecedores, entregas das secretarias, receitas e folha. Devolve quantos resultados há em cada base e os principais. É o melhor começo quando a pergunta não diz em que base está a resposta ("o que temos sobre creches?"). Depois aprofunde com a consulta da base certa; não some valores de bases diferentes.',
+      'Procura um assunto, nome ou número em todas as bases de uma vez: órgãos e unidades, ações do QDD, fontes, elementos e funções, licitações e contratos, fornecedores, entregas das secretarias, receitas e folha (inclusive pessoas). Devolve quantos resultados há em cada base e os principais. É o melhor começo quando a pergunta não diz em que base está a resposta ("o que temos sobre creches?"). Depois aprofunde com a consulta da base certa; não some valores de bases diferentes.',
     parameters: {
       type: 'object',
       properties: { query: text(`Assunto, nome ou número. ${SEARCH_HINT}`), year: YEAR },
@@ -201,7 +201,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     name: 'get_payroll',
     label: 'Folha de pagamento',
     description:
-      'Folha do Poder Executivo no Portal da Transparência, mês a mês, só somas (sem nomes): pessoas, vínculos, bruto, descontos, líquido, média e mediana. Filtra e agrupa por mês, órgão, lotação, situação, contrato, carreira, cargo, tipo de folha e verba (vencimento, gratificação, plantão, auxílio, desconto). Sem período, usa o mês mais recente. Para o gasto de folha no orçamento, use query_execution com o órgão.',
+      'Folha do Poder Executivo no Portal da Transparência, mês a mês, por pessoa ou somada: pessoas, vínculos, bruto, descontos, líquido, média e mediana. Filtra e agrupa por mês, órgão, lotação, situação, contrato, carreira, cargo, tipo de folha, verba (vencimento, gratificação, plantão, auxílio, desconto) e pessoa. Para o contracheque de alguém, use person com groupBy payItem; para a lista de quem recebe mais, groupBy person. Sem período, usa o mês mais recente. Para o gasto de folha no orçamento, use query_execution com o órgão.',
     parameters: {
       type: 'object',
       properties: {
@@ -210,6 +210,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         year: integer('Ano. Sem month: o mês mais recente dele, ou todos com groupBy month ou sumMonths.'),
         month: integer('Mês (1 a 12).'),
         sumMonths: flag('Soma todos os meses do ano (ou da base) em vez de usar só o mais recente.'),
+        person: text('Pessoa pelo nome, inteiro ou em parte, ou pela matrícula. Homônimos vêm juntos: separe com groupBy person.'),
         organization: text('Órgão por sigla ou nome (ex.: "SEE", "saúde"). O código do orçamento não vale aqui.'),
         workplace: text(`Lotação: escola, hospital, setor. ${SEARCH_HINT}`),
         career: text('Carreira (ex.: "magistério", "enfermagem", "militares").'),
@@ -262,7 +263,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     name: 'get_powers_payroll',
     label: 'Folha dos outros Poderes',
     description:
-      'Folha paga pela Assembleia (ALEAC), Ministério Público (MPAC), Tribunal de Contas (TCE-AC) e Tribunal de Justiça (TJAC), só somas: pessoas, bruto, descontos, líquido, média e mediana, por quadro, cargo, lotação ou verba. O repasse do duodécimo está em get_powers_transfer.',
+      'Folha paga pela Assembleia (ALEAC), Ministério Público (MPAC), Tribunal de Contas (TCE-AC) e Tribunal de Justiça (TJAC), por pessoa ou somada: pessoas, bruto, descontos, líquido, média e mediana, por quadro, cargo, lotação, verba ou pessoa. O repasse do duodécimo está em get_powers_transfer.',
     parameters: {
       type: 'object',
       properties: {
@@ -272,6 +273,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         year: integer('Ano.'),
         month: integer('Mês (1 a 12). Omitido: o mais recente de cada órgão.'),
         sumMonths: flag('Soma todos os meses do ano (ou da base).'),
+        person: text('Pessoa pelo nome, inteiro ou em parte, ou pela matrícula. Homônimos vêm juntos: separe com groupBy person.'),
         staff: text('Quadro: membros, servidores ou inativos.'),
         position: text('Cargo.'),
         workplace: text('Lotação.'),
