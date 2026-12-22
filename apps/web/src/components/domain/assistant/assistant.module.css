@@ -40,10 +40,15 @@
 
 /* ── Casca verde no canto. Fechada, é recortada no tamanho exato do botão; aberta, cresce dele ── */
 .shell {
-  position: fixed; right: 24px; bottom: 24px; z-index: 60; pointer-events: auto;
+  /* Sai do botão, onde ele estiver, e só se afasta dele o que precisa para caber na tela. */
+  --dir: max(24px, min(var(--lugar-x), 100vw - 24px - var(--w)));
+  --baixo: max(24px, min(var(--lugar-y), 100dvh - 24px - var(--h)));
+  --sobra-x: max(0px, var(--botao-x) - var(--dir));
+  --sobra-y: max(0px, var(--botao-y) - var(--baixo));
+  position: fixed; right: var(--dir); bottom: var(--baixo); z-index: 60; pointer-events: auto;
   max-width: calc(100vw - 48px); max-height: calc(100dvh - 48px);
   background: var(--g); color: #fff; container-type: size; visibility: hidden;
-  clip-path: inset(calc(100% - 54px) 0 0 calc(100% - var(--botao, 54px)) round 28px 28px 8px 28px);
+  clip-path: inset(calc(100% - 54px - var(--sobra-y)) var(--sobra-x) var(--sobra-y) calc(100% - var(--botao, 54px) - var(--sobra-x)) round 28px 28px 8px 28px);
 }
 .shell[data-open='true'] { visibility: visible; clip-path: inset(0 0 0 0 round 30px 30px 10px 30px); }
 .handle { position: absolute; z-index: 5; touch-action: none; }
@@ -385,9 +390,10 @@
 .switch[aria-checked='true'] { background: var(--g); }
 .switch[aria-checked='true']::after { left: 22px; }
 
-.launcher { position: fixed; right: 24px; bottom: 24px; z-index: 59; display: flex; align-items: center; gap: 10px; height: 54px; max-width: calc(100vw - 48px); background: var(--g); color: #fff; border-radius: 28px 28px 8px 28px; padding: 0 24px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.launcher { position: fixed; z-index: 59; touch-action: none; user-select: none; display: flex; align-items: center; gap: 10px; height: 54px; max-width: calc(100vw - 48px); background: var(--g); color: #fff; border-radius: 28px 28px 8px 28px; padding: 0 24px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .launcher[data-open='true'] { visibility: hidden; }
 .launcher:hover { background: var(--g2); }
+.launcher[data-moving='true'] { cursor: grabbing; }
 .launcher:focus-visible { outline: 2px solid var(--g); outline-offset: 3px; }
 .ring { width: 18px; height: 18px; border-radius: 50%; flex: none; }
 .launcher .ring { background: conic-gradient(#fff 0 28%, var(--g2) 0); }
@@ -470,7 +476,7 @@
 
 /* Celular: ocupa a tela, e a tela já é o tamanho. O `!important` vence o tamanho guardado. */
 @media (max-width: 600px) {
-  .shell { inset: 0; width: 100% !important; height: 100% !important; max-width: none; max-height: none; clip-path: inset(calc(100% - 78px) 24px 24px calc(100% - 24px - var(--botao, 54px)) round 28px 28px 8px 28px); }
+  .shell { inset: 0; width: 100% !important; height: 100% !important; max-width: none; max-height: none; clip-path: inset(calc(100% - 54px - var(--botao-y)) var(--botao-x) var(--botao-y) calc(100% - var(--botao-x) - var(--botao, 54px)) round 28px 28px 8px 28px); }
   .shell[data-open='true'] { clip-path: inset(0 0 0 0 round 0px 0px 0px 0px); }
   .handle, .expand { display: none; }
   .rail { padding-right: 50px; }

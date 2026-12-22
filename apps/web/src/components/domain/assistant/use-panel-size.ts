@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
+import { EDGE, type Spot } from './use-launcher-spot';
+
 export interface PanelSize {
   width: number;
   height: number;
@@ -33,8 +35,13 @@ function saved(): PanelSize {
   return DEFAULT;
 }
 
-/** Tamanho da janela do canto: puxa pela borda, amplia com um botão e fica guardado no navegador. */
-export function usePanelSize() {
+/**
+ * Tamanho da janela: puxa pela borda, amplia com um botão e fica guardado no navegador.
+ * Ela abre a partir do botão (`spot`) e se afasta dele só o que precisa para caber na tela.
+ */
+export function usePanelSize(spot: Spot) {
+  /** Canto de baixo à direita, preso enquanto se puxa uma borda: sem isso a janela andaria junto. */
+  const [held, setHeld] = useState<Spot | null>(null);
   /** O que a pessoa escolheu; o que cabe na tela é calculado à parte, para voltar ao aumentar a janela. */
   const [wanted, setWanted] = useState(DEFAULT);
   const [size, setSize] = useState(DEFAULT);
@@ -49,6 +56,22 @@ export function usePanelSize() {
     return () => window.removeEventListener('resize', fit);
   }, [wanted]);
 
+  function hold(): Spot {
+    const place = held ?? spot;
+    const corner = {
+      right: Math.max(EDGE, Math.min(place.right, window.innerWidth - EDGE - size.width)),
+      bottom: Math.max(EDGE, Math.min(place.bottom, window.innerHeight - EDGE - size.height)),
+    };
+    setHeld(corner);
+    return corner;
+  }
+  /** O tamanho pedido, sem passar da borda oposta ao canto preso. */
+  const upTo = (corner: Spot, next: PanelSize): PanelSize =>
+    clamp({
+      width: Math.min(next.width, window.innerWidth - EDGE - corner.right),
+      height: Math.min(next.height, window.innerHeight - EDGE - corner.bottom),
+    });
+
   const keep = useCallback((next: PanelSize) => {
     setWanted(next);
     try {
@@ -61,21 +84,23 @@ export function usePanelSize() {
   const expanded = wanted.width >= EXPANDED.width;
 
   function toggle() {
+    setHeld(null);
     if (!expanded) before.current = wanted;
     keep(expanded ? (before.current ?? DEFAULT) : EXPANDED);
   }
 
-  /** O canto de baixo à direita é fixo: puxar para a esquerda ou para cima aumenta. */
+  /** O canto de baixo à direita fica preso: puxar para a esquerda ou para cima aumenta. */
   function startDrag(edge: PanelEdge, event: ReactPointerEvent<HTMLElement>) {
     if (event.button !== 0) return;
     event.preventDefault();
     const handle = event.currentTarget;
     const from = { x: event.clientX, y: event.clientY, ...size };
+    const corner = hold();
     let latest = size;
     handle.setPointerCapture(event.pointerId);
     setDragging(true);
     const move = (moved: PointerEvent) => {
-      latest = clamp({
+      latest = upTo(corner, {
         width: edge === 'top' ? from.width : from.width + from.x - moved.clientX,
         height: edge === 'left' ? from.height : from.height + from.y - moved.clientY,
       });
@@ -95,8 +120,13 @@ export function usePanelSize() {
     const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
     if (!step) return;
     event.preventDefault();
-    keep(clamp({ width: size.width + step[0]! * KEY_STEP, height: size.height + step[1]! * KEY_STEP }));
+    keep(upTo(hold(), { width: size.width + step[0]! * KEY_STEP, height: size.height + step[1]! * KEY_STEP }));
   }
 
-  return { size, dragging, expanded, toggle, startDrag, resizeByKey, reset: () => keep(DEFAULT) };
+  function reset() {
+    setHeld(null);
+    keep(DEFAULT);
+  }
+
+  return { size, place: held ?? spot, dragging, expanded, toggle, startDrag, resizeByKey, reset, release: () => setHeld(null) };
 }

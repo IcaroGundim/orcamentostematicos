@@ -11,7 +11,7 @@ import {
   SquareIcon,
   XIcon,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
   CHAT_FONT_FAMILY_OPTIONS,
@@ -66,6 +66,7 @@ import { ConnectGuide, ConnectStart, type AgentAction } from './connect-guide';
 import { EffortPill } from './effort-pill';
 import { LabIcon } from './lab-icon';
 import { ModelPanel } from './model-panel';
+import { useLauncherSpot } from './use-launcher-spot';
 import { usePanelSize } from './use-panel-size';
 import { WorkSteps } from './work-steps';
 
@@ -201,7 +202,6 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const [byKey, setByKey] = useState(false);
   const [keyProvider, setKeyProvider] = useState<AiProviderId>('openrouter');
 
-  const panel = usePanelSize();
   const pickPanel = useLinger(picking, 200);
 
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -215,6 +215,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   /** A leitura está no fim: a etapa nova pode puxar a rolagem. */
   const following = useRef(true);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
+  const launcher = useLauncherSpot(launcherRef);
+  const panel = usePanelSize(launcher.spot);
   const wasOpen = useRef(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -347,8 +349,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   /* ── Abrir e fechar ── */
   // A janela fechada tem o tamanho exato do botão, que muda com o texto dele.
   useLayoutEffect(() => {
-    const launcher = launcherRef.current;
-    shellRef.current?.style.setProperty('--botao', `${launcher?.offsetWidth ?? 54}px`);
+    shellRef.current?.style.setProperty('--botao', `${launcherRef.current?.offsetWidth ?? 54}px`);
   });
 
   useEffect(() => {
@@ -617,8 +618,15 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           type="button"
           className={`${styles.root} ${styles.launcher}`}
           data-open={open}
+          data-moving={launcher.moving}
           inert={open}
+          style={launcher.spot}
+          title="Arraste para mudar de lugar"
+          onPointerDown={launcher.startMove}
+          onKeyDown={launcher.moveByKey}
           onClick={() => {
+            if (launcher.wasDragged()) return;
+            panel.release();
             setView(turns.length > 0 ? 'chat' : 'home');
             setOpen(true);
           }}
@@ -631,7 +639,19 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
         ref={shellRef}
         role="dialog"
         className={`${styles.root} ${styles.shell}`}
-        style={{ fontFamily, width: panel.size.width, height: panel.size.height }}
+        style={
+          {
+            fontFamily,
+            width: panel.size.width,
+            height: panel.size.height,
+            '--w': `${panel.size.width}px`,
+            '--h': `${panel.size.height}px`,
+            '--lugar-x': `${panel.place.right}px`,
+            '--lugar-y': `${panel.place.bottom}px`,
+            '--botao-x': `${launcher.spot.right}px`,
+            '--botao-y': `${launcher.spot.bottom}px`,
+          } as CSSProperties
+        }
         aria-label="Consulta ao orçamento"
         data-open={open}
         data-dragging={panel.dragging}
