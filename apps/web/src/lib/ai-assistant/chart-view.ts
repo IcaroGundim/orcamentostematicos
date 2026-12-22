@@ -54,11 +54,11 @@ export function pieSlices(spec: ChartSpec) {
   return slices;
 }
 
-const FEW_PERIODS = 10;
+const FEW_PERIODS = 6;
 const MAX_COLUMNS = 40;
 
 /**
- * Série de até 10 períodos (meses, trimestres, anos) abre em colunas, mesmo que a IA tenha mandado
+ * Série de até 6 períodos (meses, trimestres, anos) abre em colunas, mesmo que a IA tenha mandado
  * linhas ou área (pedido do usuário em 2026-12-22). Com colunas demais elas virariam riscos.
  */
 const opensInColumns = (spec: ChartSpec) =>

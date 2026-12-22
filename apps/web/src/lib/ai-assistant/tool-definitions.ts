@@ -347,7 +347,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
       properties: {
         chart: choice(
           CHART_KINDS,
-          'bar = colunas: poucas categorias e toda evolução de até 10 períodos (meses, trimestres ou anos); line = evolução com mais de 10 períodos; area = evolução de um total com mais de 10 períodos; horizontal = ranking ou nomes longos; stacked = composição de vários totais; pie = partes de um todo, até 6 fatias; scatter = relação entre duas medidas; curve = curva de x e y numéricos (função matemática, projeção).',
+          'bar = colunas: poucas categorias e toda evolução de até 6 períodos (meses, trimestres ou anos); line = evolução com mais de 6 períodos; area = evolução de um total com mais de 6 períodos; horizontal = ranking ou nomes longos; stacked = composição de vários totais; pie = partes de um todo, até 6 fatias; scatter = relação entre duas medidas; curve = curva de x e y numéricos (função matemática, projeção).',
         ),
         title: text('Título com o assunto, o recorte e o período.'),
         subtitle: text('Complemento curto do título (opcional).'),

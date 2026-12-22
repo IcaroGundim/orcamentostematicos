@@ -47,12 +47,12 @@ describe('mudar o gráfico na tela', () => {
     expect(chart({ valueFormat: 'numero' }).valueFormat).toBe('numero');
   });
 
-  it('até 10 períodos abrem em colunas; séries longas, em linhas', () => {
+  it('até 6 períodos abrem em colunas; séries longas, em linhas', () => {
     const kind = (labels: string[], type = 'line') =>
       initialView(chart({ chart: type, labels, series: [{ name: 'x', values: labels.map((_, i) => i + 1) }] })).kind;
     expect(kind(['2022', '2023', '2024', '2025', '2026*'])).toBe('bar');
-    const months = Array.from({ length: 11 }, (_, i) => `${String(i + 1).padStart(2, '0')}/2026`);
-    expect(kind(months.slice(0, 10))).toBe('bar');
+    const months = Array.from({ length: 7 }, (_, i) => `${String(i + 1).padStart(2, '0')}/2026`);
+    expect(kind(months.slice(0, 6))).toBe('bar');
     expect(kind(months)).toBe('line');
     expect(kind(['2024', '2025'], 'area')).toBe('bar');
     expect(kind(months, 'area')).toBe('area');

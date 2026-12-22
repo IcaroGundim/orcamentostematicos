@@ -95,6 +95,9 @@
 .answer li::marker { color: var(--g); }
 .answer h3 { font-size: 16px; font-weight: 600; color: var(--gt); margin: 16px 0 6px; }
 .answer strong { font-weight: 600; }
+.answer em { font-style: italic; }
+.answer blockquote { margin: 14px 0 12px; padding: 10px 16px; border-radius: 16px; background: var(--p); max-width: 72ch; }
+.answer blockquote > :last-child { margin-bottom: 0; }
 .answer code { background: var(--c); border-radius: 6px; padding: 1px 6px; font-size: 0.9em; }
 .answer .table { max-width: none; margin: 14px 0 12px; border-radius: 18px; background: var(--p); padding: 4px 6px 6px; overflow-x: auto; overflow-wrap: normal; scrollbar-width: thin; }
 .table table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }

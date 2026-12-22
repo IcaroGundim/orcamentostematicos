@@ -1,11 +1,12 @@
 /** O Markdown das respostas, em blocos (puro). Só texto: nada aqui vira HTML. */
 
-export type Inline = { type: 'text' | 'strong' | 'code' | 'math'; text: string };
+export type Inline = { type: 'text' | 'strong' | 'em' | 'code' | 'math'; text: string };
 
 export type AnswerBlock =
   | { type: 'heading' | 'paragraph' | 'math' | 'chart'; text: string }
   | { type: 'code'; text: string; language: string }
   | { type: 'bullets'; items: string[] }
+  | { type: 'quote'; blocks: AnswerBlock[] }
   | { type: 'numbers'; items: string[]; start: number }
   | { type: 'table'; title?: string; head: string[]; rows: string[][] };
 
@@ -16,6 +17,9 @@ export type AnswerBlock =
 const DOLLAR = /(?<![\p{L}\p{N}\\$])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\sR])\$(?![\p{L}\p{N}$])/u;
 const LOOKS_LIKE_TEX = /[\\^_={}<>]|^\p{L}$|^\p{L}\s*[+\-*/]\s*\p{L}$/u;
 
+/** Itálico com `*` ou `_`. Colado a letra ou número não vale: "2026*" é nota e `get_payroll` é nome. */
+const EMPHASIS = new RegExp(String.raw`(?<![\p{L}\p{N}*_\\])(?<mark>[*_])(?![\s*_])((?:\*\*[^*]+\*\*|(?!\k<mark>)[^\n])+?)(?<![\s*_])\k<mark>(?![\p{L}\p{N}*_])`, 'u');
+
 const INLINE = new RegExp(
   [
     /(`[^`]+`)/,
@@ -24,6 +28,7 @@ const INLINE = new RegExp(
     /\$\$([^$]+?)\$\$/,
     DOLLAR,
     /\*\*((?:[^*]|\*(?!\*))+)\*\*/,
+    EMPHASIS,
   ]
     .map((part) => part.source)
     .join('|'),
@@ -40,13 +45,14 @@ export function parseInline(text: string): Inline[] {
   };
   let from = 0;
   for (const match of text.matchAll(INLINE)) {
-    const [whole, code, paren, bracket, double, dollar, strong] = match;
+    const [whole, code, paren, bracket, double, dollar, strong, , em] = match;
     plain(text.slice(from, match.index));
     from = match.index + whole.length;
     const math = paren ?? bracket ?? double ?? (dollar && LOOKS_LIKE_TEX.test(dollar) ? dollar : undefined);
     if (code) out.push({ type: 'code', text: code.slice(1, -1) });
     else if (math) out.push({ type: 'math', text: math.trim() });
     else if (strong) out.push({ type: 'strong', text: strong });
+    else if (em) out.push({ type: 'em', text: em });
     else plain(whole);
   }
   plain(text.slice(from));
@@ -56,8 +62,12 @@ export function parseInline(text: string): Inline[] {
 /** O texto sem as marcas, para planilha, imagem e nome de arquivo. */
 export const plainText = (text: string): string =>
   parseInline(text)
-    .map((part) => (part.type === 'strong' ? plainText(part.text) : part.text))
+    .map((part) => (part.type === 'strong' || part.type === 'em' ? plainText(part.text) : part.text))
     .join('');
+
+/** "R$" não se separa do número, nem o número de "mi" ou "%", na quebra de linha. */
+export const keepTogether = (text: string): string =>
+  text.replace(/(R\$|US\$) (?=[-−]?\d)/g, '$1\u00a0').replace(/(\d) (?=(?:mil|mi|bi|milhão|milhões|bilhão|bilhões)(?![\p{L}])|%)/gu, '$1\u00a0');
 
 /** Divide a linha da tabela sem cortar em `|` escapado, em código ou dentro de fórmula. */
 export function tableCells(row: string): string[] {
@@ -74,6 +84,7 @@ const FENCE = /^\s*(`{3,}|~{3,})\s*([\p{L}\w+-]*)\s*$/u;
 const BULLET = /^\s*[-*•]\s+/;
 const ORDERED = /^\s*\d+[.)]\s+/;
 const HEADING = /^\s*#{1,6}\s+(.+)$/;
+const QUOTE = /^\s*>\s?/;
 const RULE = /^\s*(-{3,}|\*{3,})\s*$/;
 const DIVIDER = /^\|[\s:|-]+\|?$/;
 const MATH_BLOCKS = [
@@ -144,6 +155,9 @@ export function parseAnswer(content: string): AnswerBlock[] {
     } else if (heading) {
       blocks.push({ type: 'heading', text: heading[1]! });
       i += 1;
+    } else if (QUOTE.test(line)) {
+      const inner = take((row) => QUOTE.test(row)).map((row) => row.replace(QUOTE, ''));
+      blocks.push({ type: 'quote', blocks: parseAnswer(inner.filter((row) => !/^\[!\w+\]$/.test(row.trim())).join('\n')) });
     } else if (BULLET.test(line)) {
       blocks.push({ type: 'bullets', items: take((row) => BULLET.test(row)).map((row) => row.replace(BULLET, '')) });
     } else if (ORDERED.test(line)) {

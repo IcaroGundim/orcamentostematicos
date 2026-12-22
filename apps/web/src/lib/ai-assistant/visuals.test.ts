@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import katex from 'katex';
-import { parseAnswer, parseInline, plainText, readyTex, tableCells } from './answer-markdown';
+import { keepTogether, parseAnswer, parseInline, plainText, readyTex, tableCells } from './answer-markdown';
 import { createChartBook } from './chart-book';
 import { chartTable, fullValue, parseChart, parseChartJson, shortValue, shortWriter } from './chart-spec';
 import { fileName, textTable, toCsv, toHtml, toLatex, toMarkdown } from './visual-export';
@@ -201,5 +201,25 @@ describe('exportação', () => {
   it('nome de arquivo', () => {
     expect(fileName('Execução 2026: órgãos')).toBe('execucao-2026-orgaos');
     expect(fileName('???')).toBe('orcamento');
+  });
+});
+
+describe('texto da resposta', () => {
+  it('itálico vira itálico; nota com asterisco e nomes com sublinhado ficam como estão', () => {
+    expect(parseInline('de *adiantamento de 13º salário* (sim)')[1]).toEqual({ type: 'em', text: 'adiantamento de 13º salário' });
+    expect(parseInline('(*Vencimento em Atr*: R$ 1; *Grat LC274/14*: R$ 2)').filter((part) => part.type === 'em')).toHaveLength(2);
+    expect(parseInline('**negrito** e _itálico_').map((part) => part.type)).toEqual(['strong', 'text', 'em']);
+    for (const text of ['2026* e 2025* parciais', '* parcial até novembro', '2 * 3 * 4', 'get_payroll e get_pensions', '*sem fim']) {
+      expect(parseInline(text)).toEqual([{ type: 'text', text }]);
+    }
+    expect(plainText('*a* **b**')).toBe('a b');
+  });
+
+  it('observação com ">" vira bloco e o "R$" não se separa do número', () => {
+    expect(parseAnswer('> **Observação:** bruto\n> da folha\n\nfim')).toEqual([
+      { type: 'quote', blocks: [{ type: 'paragraph', text: '**Observação:** bruto' }, { type: 'paragraph', text: 'da folha' }] },
+      { type: 'paragraph', text: 'fim' },
+    ]);
+    expect(keepTogether('com R$ 356,26 e 15,5 mi em 10 minutos')).toBe('com R$\u00a0356,26 e 15,5\u00a0mi em 10 minutos');
   });
 });

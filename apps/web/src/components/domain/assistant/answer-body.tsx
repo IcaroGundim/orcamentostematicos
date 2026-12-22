@@ -1,5 +1,5 @@
 import { Fragment, lazy, memo, Suspense, type ReactNode } from 'react';
-import { parseAnswer, parseInline, type AnswerBlock } from '@/lib/ai-assistant/answer-markdown';
+import { keepTogether, parseAnswer, parseInline, type AnswerBlock } from '@/lib/ai-assistant/answer-markdown';
 import { parseChartJson } from '@/lib/ai-assistant/chart-spec';
 import { textTable } from '@/lib/ai-assistant/visual-export';
 import styles from './assistant.module.css';
@@ -19,8 +19,9 @@ const formula = (tex: string, display: boolean) => (
 function inline(text: string): ReactNode {
   return parseInline(text).map((part, i) => {
     if (part.type === 'strong') return <strong key={i}>{inline(part.text)}</strong>;
+    if (part.type === 'em') return <em key={i}>{inline(part.text)}</em>;
     if (part.type === 'code') return <code key={i}>{part.text}</code>;
-    return <Fragment key={i}>{part.type === 'math' ? formula(part.text, false) : part.text}</Fragment>;
+    return <Fragment key={i}>{part.type === 'math' ? formula(part.text, false) : keepTogether(part.text)}</Fragment>;
   });
 }
 
@@ -36,6 +37,8 @@ function Block({ block, name, onAsk }: AnswerProps & { block: AnswerBlock }) {
       return <h3>{inline(block.text)}</h3>;
     case 'paragraph':
       return <p>{inline(block.text)}</p>;
+    case 'quote':
+      return <blockquote>{block.blocks.map((item, i) => <Block key={i} block={item} name={name} onAsk={onAsk} />)}</blockquote>;
     case 'bullets':
       return <ul>{block.items.map((item, i) => <li key={i}>{inline(item)}</li>)}</ul>;
     case 'numbers':
