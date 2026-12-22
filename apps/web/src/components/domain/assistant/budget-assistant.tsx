@@ -63,7 +63,7 @@ import { describeQuery } from '@/lib/ai-assistant/query-label';
 import { applyProgress, firstSteps, formatDuration } from '@/lib/ai-assistant/work-log';
 import { api, apiResponse } from '@/lib/api';
 import { CHART_TOOL } from '@/lib/ai-assistant/chart-book';
-import { REPORT_TOOLS } from '@/lib/ai-assistant/report-format';
+import { REPORT_TOOLS, type Report } from '@/lib/ai-assistant/report-format';
 import { reportToEdit, versionsOf } from '@/lib/ai-assistant/report-versions';
 import { AnswerBody } from './answer-body';
 import { AssistantSettings } from './assistant-settings';
@@ -235,6 +235,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const openRef = useRef(open);
   openRef.current = open;
   const turning = useRef(false);
+  /** O relatório sobre o qual foi o último pedido, para mostrar o que mudou nele. */
+  const editedRef = useRef<{ turn: string; report?: Report } | null>(null);
   /** De onde a pergunta saiu (campo ou sugestão), para ela viajar até o lugar dela. */
   const originRef = useRef<DOMRect | null>(null);
   /** A leitura está no fim: a etapa nova pode puxar a rolagem. */
@@ -526,6 +528,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     const startedAt = Date.now();
     const abort = new AbortController();
     abortRef.current = abort;
+    const report = reportToEdit(past, options.about ?? documentTurn);
+    editedRef.current = { turn: id, report };
     following.current = true;
     setTurns([...before, { id, question: text, ...(options.images?.length ? { images: options.images } : {}), ...(options.passage ? { passage: options.passage } : {}), requested: using, work: { startedAt, steps: firstSteps(startedAt) } }]);
     setCurrent(before.length);
@@ -550,7 +554,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           year,
           customInstructions: config.customInstructions.trim() || undefined,
           messages: chatHistory(past, text, options.images, options.passage),
-          report: reportToEdit(past, options.about ?? documentTurn),
+          report,
         }),
       });
       await readEventStream<AssistantStreamEvent>(response, (event) => {
@@ -1256,7 +1260,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
             onClose={() => void closeDocument()}
             onAsk={askAbout}
             sending={sending}
-            arrived={documentTurn === fresh}
+            before={documentTurn === fresh && editedRef.current?.turn === fresh ? editedRef.current.report : undefined}
           />
         )}
       </div>

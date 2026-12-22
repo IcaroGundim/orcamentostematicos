@@ -4,7 +4,7 @@ import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, XIcon }
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Passage } from '@/lib/ai-assistant/passage';
-import { REPORT_FORMAT_LABELS, type ReportFormat } from '@/lib/ai-assistant/report-format';
+import { REPORT_FORMAT_LABELS, type Report, type ReportFormat } from '@/lib/ai-assistant/report-format';
 import type { ReportVersion } from '@/lib/ai-assistant/report-versions';
 import styles from './assistant.module.css';
 import { pdfView, wordView, type DocumentView } from './document-view';
@@ -27,12 +27,12 @@ export interface ReportPanelProps {
   onAsk: (request: string, passage: Passage) => void;
   /** Há uma resposta em andamento. */
   sending: boolean;
-  /** A versão na tela acabou de chegar: mostra o que mudou. */
-  arrived: boolean;
+  /** Como era antes, quando a versão na tela acabou de chegar: mostra o que mudou. */
+  before?: Report;
 }
 
 /** O documento aberto ao lado da conversa: o arquivo de verdade, em PDF ou Word. */
-export function ReportPanel({ versions, turn, onVersion, onClose, onAsk, sending, arrived }: ReportPanelProps) {
+export function ReportPanel({ versions, turn, onVersion, onClose, onAsk, sending, before }: ReportPanelProps) {
   const index = Math.max(0, versions.findIndex((item) => item.turn === turn));
   const { report } = versions[index]!;
   const [wanted, setWanted] = useState<ReportFormat>('pdf');
@@ -55,8 +55,8 @@ export function ReportPanel({ versions, turn, onVersion, onClose, onAsk, sending
     return element;
   });
   const passage = usePassage(scrollerRef);
-  const latest = useRef({ arrived, before: versions[index - 1]?.report });
-  latest.current = { arrived, before: versions[index - 1]?.report };
+  const beforeRef = useRef(before);
+  beforeRef.current = before;
 
   const pageWidth = () => Math.max(200, Math.min(WIDEST, scrollerRef.current!.clientWidth - SIDE * 2));
 
@@ -86,9 +86,8 @@ export function ReportPanel({ versions, turn, onVersion, onClose, onAsk, sending
       viewRef.current = { view, format, id: report.id };
       setState('ready');
       setOpened(true);
-      const { arrived: fresh, before } = latest.current;
       // Sem isto o documento só perde o seletor; a leitura continua.
-      passage.attach(view, report, fresh ? before : undefined).catch((error: unknown) => console.error('[relatorio] trechos:', error));
+      passage.attach(view, report, format, beforeRef.current).catch((error: unknown) => console.error('[relatorio] trechos:', error));
     })().catch((error: unknown) => {
       if (left) return;
       console.error('[relatorio]', error);
@@ -220,7 +219,6 @@ export function ReportPanel({ versions, turn, onVersion, onClose, onAsk, sending
           createPortal(
             <div className={styles.passageSpot} style={passage.anchor}>
               <PassageBox
-                key={passage.picked.passage.parts.join()}
                 passage={passage.picked.passage}
                 sending={sending}
                 onClose={passage.clear}

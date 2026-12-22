@@ -160,7 +160,11 @@ export function locateBlocks(blocks: readonly ReportBlock[], all: readonly PageI
     if (kind !== 'math') return [];
     const before = spans.slice(0, i).findLast(Boolean);
     const after = spans.slice(i + 1).find(Boolean);
-    return before && after ? union(items.slice(before[1] + 1, after[0])) : [];
+    if (!before || !after) return [];
+    // O número do item ou da seção seguinte vem antes do texto dela, na mesma linha.
+    const line = items[after[0]]!;
+    const middle = (line.top + line.bottom) / 2;
+    return union(items.slice(before[1] + 1, after[0]).filter((item) => item.page !== line.page || item.bottom < middle || item.top > middle));
   });
 
   // Todas na largura da coluna: as caixas ficam alinhadas.

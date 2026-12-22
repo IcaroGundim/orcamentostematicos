@@ -41,6 +41,11 @@ describe('pedido em LaTeX', () => {
     expect((await play('em latex', [`Oi.\n\n${DOC}`, new Error('x')], []).answer).reply).toBe(`Oi.\n\n${NOT_DELIVERED}`);
   });
 
+  it('caiu depois de entregar o documento: ele não se perde', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await play('em latex', [DOC, new Error('x')], [undefined, report]).answer).toMatchObject({ report, reply: 'O relatório está pronto para baixar.' });
+  });
+
   it('com o documento entregue, só tira o código; resposta comum passa direto', async () => {
     const extra = play('em latex', [`Pronto.\n\n${DOC}`], [report]);
     expect(await extra.answer).toMatchObject({ reply: 'Pronto.', report });
@@ -52,7 +57,7 @@ describe('pedido em LaTeX', () => {
 
   it('o código vai quando é ele que se pede', async () => {
     expect((await play('me dê o código latex', [DOC], []).answer).reply).toBe(DOC);
-    for (const text of ['quero o arquivo .tex', 'o código-fonte em LaTeX', 'para abrir no Overleaf']) expect(wantsSource(text)).toBe(true);
+    for (const text of ['quero o arquivo .tex', 'o código-fonte em LaTeX', 'me dê o código-fonte', 'para abrir no Overleaf']) expect(wantsSource(text)).toBe(true);
     for (const text of ['Crie um relatório em latex', 'em latex, sem o código', 'não quero código latex', 'código da ação 2001']) expect(wantsSource(text)).toBe(false);
   });
 

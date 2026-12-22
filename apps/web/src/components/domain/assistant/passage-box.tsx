@@ -9,7 +9,8 @@ import styles from './assistant.module.css';
 export function PassageBox({ passage, sending, onSend, onClose }: { passage: Passage; sending: boolean; onSend: (request: string) => void; onClose: () => void }) {
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement | null>(null);
-  useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  // Marcar outro trecho não apaga o que já se escreveu.
+  useEffect(() => field.current?.focus({ preventScroll: true }), [passage]);
 
   const send = (request: string) => {
     if (request.trim() && !sending) onSend(request.trim());

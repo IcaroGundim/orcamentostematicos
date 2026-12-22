@@ -11,7 +11,7 @@ const BARE = /\\documentclass[\s\S]*?(?:\\end\s*\{document\}|$(?![\s\S]))/g;
 /** A pessoa quer mesmo o código-fonte. */
 export const wantsSource = (question: string): boolean =>
   !/(?:\bsem|n[ãa]o)\b.{0,30}c[óo]digo/i.test(question) &&
-  (/\.tex\b|\boverleaf\b/i.test(question) || (/latex/i.test(question) && /c[óo]digo/i.test(question)));
+  (/\.tex\b|\boverleaf\b|c[óo]digo[- ]fonte/i.test(question) || (/latex/i.test(question) && /c[óo]digo/i.test(question)));
 
 /** Tira o código de documento; uma fórmula sozinha em bloco de LaTeX vira fórmula desenhada. */
 export function withoutLatex(reply: string): { text: string; removed: boolean } {

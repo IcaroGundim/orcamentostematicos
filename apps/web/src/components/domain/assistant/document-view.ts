@@ -17,6 +17,8 @@ export interface DocumentView {
   /** Largura da página, em pixels da tela. */
   resize: (width: number) => void;
   selection: () => Selection | null;
+  /** Onde fica o texto do documento, dentro de cada folha. */
+  text: string;
   destroy: () => void;
 }
 
@@ -67,8 +69,8 @@ export function mark(view: DocumentView, kind: MarkKind, boxes: readonly PageBox
 }
 
 /** Cabeçalho e rodapé se repetem em toda folha e não fazem parte do texto. */
-const HEAD = 0.08;
-const FOOT = 0.925;
+export const HEAD = 0.08;
+export const FOOT = 0.925;
 
 export async function pdfView(file: Blob, scroller: HTMLElement, firstWidth: number): Promise<DocumentView> {
   // A versão `legacy` roda também em navegador que ficou alguns anos para trás.
@@ -239,6 +241,7 @@ export async function pdfView(file: Blob, scroller: HTMLElement, firstWidth: num
       timer = setTimeout(() => near.forEach((item) => void draw(item)), 160);
     },
     selection: () => window.getSelection(),
+    text: '.pdf-text',
     destroy() {
       gone = true;
       clearTimeout(timer);
@@ -286,6 +289,7 @@ export async function wordView(file: Blob, firstWidth: number): Promise<Document
     resize,
     // O Chrome e o Edge só mostram a seleção de dentro por aqui; os outros, pela página.
     selection: () => ((root as unknown as { getSelection?: () => Selection | null }).getSelection?.() ?? window.getSelection()),
+    text: 'article',
     destroy: () => {},
   };
 }

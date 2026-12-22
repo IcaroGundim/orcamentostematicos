@@ -32,7 +32,9 @@ export async function answerWithoutLatex({ messages, reports, run, onProgress, s
   } catch (error) {
     signal?.throwIfAborted();
     console.error('[assistant] o documento em LaTeX não foi refeito:', error instanceof Error ? error.message : 'erro');
-    return { ...first, reply: `${clean.text}\n\n${NOT_DELIVERED}`.trim() };
+    // Pode ter caído depois de entregar o documento, só faltando a frase final.
+    const { report } = reports.finish('');
+    return { ...first, report, reply: report ? 'O relatório está pronto para baixar.' : `${clean.text}\n\n${NOT_DELIVERED}`.trim() };
   }
   const second = reports.finish(again.reply);
   const text = withoutLatex(second.reply).text;

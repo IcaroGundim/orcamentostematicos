@@ -6,7 +6,8 @@ export interface Passage {
   /** "Tabela", "Parágrafo", "3 trechos" */
   label: string;
   section?: string;
-  page: number;
+  /** Só no PDF: o Word, na tela, não tem as páginas dele. */
+  page?: number;
   /** Copiado da página, e não do texto do relatório. */
   loose?: boolean;
   parts: string[];
@@ -16,7 +17,7 @@ export interface Passage {
 const MAX_PASSAGE = 4000;
 export const MAX_REQUEST = 2000;
 
-export function passageOf(blocks: readonly ReportBlock[], page: number): Passage {
+export function passageOf(blocks: readonly ReportBlock[], page?: number): Passage {
   const sections = [...new Set(blocks.map((block) => block.section).filter(Boolean))];
   return {
     label: blocks.length === 1 ? BLOCK_LABELS[blocks[0]!.kind] : `${blocks.length} trechos`,
@@ -26,7 +27,7 @@ export function passageOf(blocks: readonly ReportBlock[], page: number): Passage
   };
 }
 
-export const passageLine = ({ label, section, page }: Passage) => `${label}${section ? ` em “${section.replace(/^[\d.]+ /, '')}”` : ''}, página ${page}`;
+export const passageLine = ({ label, section, page }: Passage) => `${label}${section ? ` em “${section.replace(/^[\d.]+ /, '')}”` : ''}${page ? `, página ${page}` : ''}`;
 
 /** A pergunta como o modelo a lê. */
 export function withPassage(question: string, passage: Passage | undefined, room = MAX_PASSAGE): string {
@@ -36,7 +37,7 @@ export function withPassage(question: string, passage: Passage | undefined, room
   return [
     question,
     '',
-    `[Trecho marcado pela pessoa no relatório aberto: ${passage.label}${passage.section ? `, seção ${passage.section}` : ''}, página ${passage.page}. O pedido é sobre ele: leia a seção com read_report e mude só esse trecho com edit_report.${passage.loose ? ' Foi copiado da página: negrito, hífens e espaços podem diferir do texto do relatório.' : ''}]`,
+    `[Trecho marcado pela pessoa no relatório aberto: ${passage.label}${passage.section ? `, seção ${passage.section}` : ''}${passage.page ? `, página ${passage.page}` : ''}. O pedido é sobre ele: leia a seção com read_report e mude só esse trecho com edit_report.${passage.loose ? ' Foi copiado da página: negrito, hífens e espaços podem diferir do texto do relatório.' : ''}]`,
     cut,
   ].join('\n');
 }

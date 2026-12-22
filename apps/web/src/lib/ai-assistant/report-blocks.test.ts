@@ -55,6 +55,12 @@ describe('trechos do relatório', () => {
     expect(new Set(boxes.flat().map((box) => `${box.left}-${box.right}`)).size).toBe(1);
   });
 
+  it('a fórmula não leva o número do trecho seguinte', () => {
+    const body = BODY.replace('| Órgão | Valor |\n| --- | --- |\n| SESACRE | 10 |', '1. Consulte a dotação atualizada');
+    const page = [...PAGES.slice(0, -4), item(3, 56, '1.'), item(3, 56, 'Consulte a dotação atualizada')];
+    expect(locateBlocks(reportBlocks(body), page)[7]).toMatchObject([{ page: 3, top: 0.5, bottom: 0.52 }]);
+  });
+
   it('o que não está na página fica sem lugar, e os outros não se perdem', () => {
     const boxes = locateBlocks(blocks, PAGES.filter((one) => !one.text.startsWith('Pessoal')));
     expect(boxes[2]).toEqual([]);

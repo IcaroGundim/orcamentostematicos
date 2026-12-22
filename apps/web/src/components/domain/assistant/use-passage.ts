@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { passageOf, type Passage } from '@/lib/ai-assistant/passage';
 import { BLOCK_LABELS, changedBlocks, locateBlocks, reportBlocks, type PageBox, type ReportBlock } from '@/lib/ai-assistant/report-blocks';
-import type { Report } from '@/lib/ai-assistant/report-format';
-import { mark, type DocumentView } from './document-view';
+import type { Report, ReportFormat } from '@/lib/ai-assistant/report-format';
+import { FOOT, HEAD, mark, type DocumentView } from './document-view';
 import { stillMotion } from './glide';
 
 interface Picked {
@@ -47,10 +47,11 @@ function byLine(rects: PageBox[]): PageBox[] {
 export function usePassage(scroller: React.RefObject<HTMLDivElement | null>) {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
-  const page = useRef<{ view: DocumentView; blocks: ReportBlock[]; boxes: PageBox[][] } | null>(null);
+  const page = useRef<{ view: DocumentView; paged: boolean; blocks: ReportBlock[]; boxes: PageBox[][] } | null>(null);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
-  const down = useRef<{ x: number; y: number } | null>(null);
+  /** Onde o clique começou, na tela e na folha: a rolagem pode andar durante o arrasto. */
+  const down = useRef<{ x: number; y: number; at: { page: number; y: number } | null } | null>(null);
   const over = useRef(-1);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -86,7 +87,7 @@ export function usePassage(scroller: React.RefObject<HTMLDivElement | null>) {
   const clear = useCallback(() => show(null), [show]);
 
   /** Um documento novo entrou na tela. `before` só quando ele acabou de ser alterado. */
-  const attach = useCallback(async (view: DocumentView, report: Report, before?: Report) => {
+  const attach = useCallback(async (view: DocumentView, report: Report, format: ReportFormat, before?: Report) => {
     page.current = null;
     clearTimeout(timer.current);
     setPicked(null);
@@ -97,8 +98,8 @@ export function usePassage(scroller: React.RefObject<HTMLDivElement | null>) {
     // Enquanto se lia, a pessoa pode ter trocado de versão.
     if (!view.element.isConnected) return;
     const boxes = locateBlocks(blocks, items);
-    page.current = { view, blocks, boxes };
-    if (!before) return;
+    page.current = { view, paged: format === 'pdf', blocks, boxes };
+    if (!before || (before.id && before.id !== report.id)) return;
     const news = changedBlocks(reportBlocks(before.body), blocks).flatMap((i) => boxes[i]!);
     const root = scroller.current;
     if (news.length === 0 || !root) return;
@@ -109,6 +110,16 @@ export function usePassage(scroller: React.RefObject<HTMLDivElement | null>) {
     timer.current = setTimeout(() => mark(view, 'changed', []), SHOW_CHANGES_MS);
   }, [scroller]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    // Soltar fora do documento também encerra a seleção.
+    const stop = () => scroller.current && (scroller.current.dataset.selecting = 'false');
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+  }, [scroller]);
 
   const pointAt = (clientX: number, clientY: number) => {
     const index = page.current?.view.pages.findIndex((sheet) => {
@@ -146,30 +157,59 @@ export function usePassage(scroller: React.RefObject<HTMLDivElement | null>) {
   }
 
   function onPointerDown(event: ReactPointerEvent) {
-    down.current = event.button === 0 && outsideBox(event) ? { x: event.clientX, y: event.clientY } : null;
+    down.current = event.button === 0 && outsideBox(event) ? { x: event.clientX, y: event.clientY, at: page.current && pointAt(event.clientX, event.clientY) } : null;
     if (down.current) scroller.current!.dataset.selecting = 'true';
   }
 
-  function selected(): Picked | null {
+  /**
+   * O texto selecionado e o lugar de cada linha. O navegador pega demais quando o arrasto passa por
+   * um espaço em branco ou por um gráfico: só vale o que fica entre o começo e o fim do arrasto, sem
+   * o cabeçalho e o rodapé.
+   */
+  function selected(from: { page: number; y: number }, to: { page: number; y: number }): Picked | null {
     const now = page.current!;
     const selection = now.view.selection();
-    const text = cleaned(selection?.toString() ?? '');
-    if (!selection || selection.rangeCount === 0 || text.length < 3) return null;
-    const boxes = byLine(
-      [...selection.getRangeAt(0).getClientRects()].flatMap((rect): PageBox[] => {
-        const at = rect.width > 1 && rect.height > 1 ? pointAt(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
-        if (!at) return [];
-        const sheet = now.view.pages[at.page]!.getBoundingClientRect();
-        // Um elemento inteiro da folha não é uma linha de texto.
-        if (rect.height > sheet.height * 0.2) return [];
-        return [{ page: at.page, left: (rect.left - sheet.left) / sheet.width, right: (rect.right - sheet.left) / sheet.width, top: (rect.top - sheet.top) / sheet.height, bottom: (rect.bottom - sheet.top) / sheet.height }];
-      }),
-    );
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    const [start, end] = from.page < to.page || (from.page === to.page && from.y <= to.y) ? [from, to] : [to, from];
+    const rects: PageBox[] = [];
+    let text = '';
+    let line = '';
+    for (let index = start.page; index <= end.page; index += 1) {
+      const root = now.view.pages[index]!.querySelector(now.view.text);
+      if (!root) continue;
+      const sheet = now.view.pages[index]!.getBoundingClientRect();
+      const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode as Text;
+        if (!range.intersectsNode(node)) continue;
+        const part = document.createRange();
+        part.selectNodeContents(node);
+        if (node === range.startContainer) part.setStart(node, range.startOffset);
+        if (node === range.endContainer) part.setEnd(node, range.endOffset);
+        const kept = [...part.getClientRects()].flatMap((rect): PageBox[] => {
+          if (rect.width < 1 || rect.height < 1) return [];
+          const box = { page: index, left: (rect.left - sheet.left) / sheet.width, right: (rect.right - sheet.left) / sheet.width, top: (rect.top - sheet.top) / sheet.height, bottom: (rect.bottom - sheet.top) / sheet.height };
+          const slack = box.bottom - box.top;
+          if (index === start.page && box.bottom + slack / 2 < start.y) return [];
+          if (index === end.page && box.top - slack / 2 > end.y) return [];
+          return now.paged && (box.bottom < HEAD || box.top > FOOT) ? [] : [box];
+        });
+        if (kept.length === 0) continue;
+        const at = `${index}:${Math.round(kept[0]!.bottom * 300)}`;
+        text += `${line && at !== line ? '\n' : ''}${part.toString()}`;
+        line = at;
+        rects.push(...kept);
+      }
+    }
+    const boxes = byLine(rects);
     const first = boxes[0];
-    if (!first) return null;
+    text = cleaned(text);
+    if (!first || text.length < 3) return null;
     const home = now.boxes.findIndex((list) => list.some((box) => box.page === first.page && inside(box, (first.left + first.right) / 2, (first.top + first.bottom) / 2, 0.004)));
-    return { blocks: [], boxes, passage: { label: 'Texto selecionado', section: now.blocks[home]?.section, page: first.page + 1, loose: true, parts: [text] } };
+    return { blocks: [], boxes, passage: { label: 'Texto selecionado', section: now.blocks[home]?.section, page: pageOf(first), loose: true, parts: [text] } };
   }
+  const pageOf = (box: PageBox) => (page.current!.paged ? box.page + 1 : undefined);
 
   function onPointerUp(event: ReactPointerEvent) {
     const start = down.current;
@@ -182,7 +222,8 @@ export function usePassage(scroller: React.RefObject<HTMLDivElement | null>) {
     setTimeout(() => {
       const now = page.current;
       if (!now) return;
-      const text = shiftKey ? null : selected();
+      const to = pointAt(clientX, clientY);
+      const text = shiftKey || !start.at || !to ? null : selected(start.at, to);
       if (text) {
         show(text);
         now.view.selection()?.removeAllRanges(); // fica a marcação, que não some ao escrever o pedido
@@ -197,7 +238,7 @@ export function usePassage(scroller: React.RefObject<HTMLDivElement | null>) {
       const blocks = (before.includes(index) ? before.filter((item) => item !== index) : [...before, index]).sort((a, b) => a - b);
       if (blocks.length === 0) return clear();
       const boxes = blocks.flatMap((item) => now.boxes[item]!);
-      show({ blocks, boxes, passage: passageOf(blocks.map((item) => now.blocks[item]!), boxes[0]!.page + 1) });
+      show({ blocks, boxes, passage: passageOf(blocks.map((item) => now.blocks[item]!), pageOf(boxes[0]!)) });
     }, 0);
   }
 
