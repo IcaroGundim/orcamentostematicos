@@ -45,23 +45,27 @@ function saved(): PanelSize {
  */
 export function usePanelSize(spot: Spot, beside: boolean) {
   /** Canto de baixo à direita, preso enquanto se puxa uma borda: sem isso a janela andaria junto. */
-  const [held, setHeld] = useState<Spot | null>(null);
+  const [holding, setHolding] = useState<{ spot: Spot; beside: boolean } | null>(null);
+  const held = holding?.beside === beside ? holding.spot : null;
+  const setHeld = (next: Spot | null) => setHolding(next && { spot: next, beside });
   /** O que a pessoa escolheu; o que cabe na tela é calculado à parte, para voltar ao aumentar a janela. */
   const [alone, setAlone] = useState(DEFAULT);
   const [shared, setShared] = useState(WITH_DOCUMENT);
   const wanted = beside ? shared : alone;
-  const [size, setSize] = useState(DEFAULT);
+  /** Enquanto se puxa a borda. */
+  const [pulled, setPulled] = useState<PanelSize | null>(null);
+  const [, refit] = useState(0);
+  // Calculado na hora, e não num efeito: a janela muda junto com o que a fez mudar.
+  const size = pulled ?? (typeof window === 'undefined' ? wanted : clamp(wanted));
   const [dragging, setDragging] = useState(false);
   const before = useRef<PanelSize | null>(null);
 
   useEffect(() => setAlone(saved()), []);
-  useEffect(() => setHeld(null), [beside]);
   useEffect(() => {
-    const fit = () => setSize(clamp(wanted));
-    fit();
+    const fit = () => refit((n) => n + 1);
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [wanted]);
+  }, []);
 
   function hold(): Spot {
     const place = held ?? spot;
@@ -113,11 +117,12 @@ export function usePanelSize(spot: Spot, beside: boolean) {
         width: edge === 'top' ? from.width : from.width + from.x - moved.clientX,
         height: edge === 'left' ? from.height : from.height + from.y - moved.clientY,
       });
-      setSize(latest);
+      setPulled(latest);
     };
     const end = () => {
       handle.removeEventListener('pointermove', move);
       setDragging(false);
+      setPulled(null);
       if (latest !== size) keep(latest); // só clicar não muda o que estava guardado
     };
     handle.addEventListener('pointermove', move);

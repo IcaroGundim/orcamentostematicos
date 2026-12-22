@@ -41,6 +41,7 @@ import {
   type ModelRef,
   type SwitchNotice,
 } from '@/lib/ai-assistant/conversation';
+import { passageLine, type Passage } from '@/lib/ai-assistant/passage';
 import { MAX_IMAGES, questionForImages, type ChatImage } from '@/lib/ai-assistant/images';
 import { readEventStream } from '@/lib/ai-assistant/event-stream';
 import { effortFor } from '@/lib/ai-assistant/model-efforts';
@@ -74,6 +75,7 @@ import { EffortPill } from './effort-pill';
 import { HistoryList } from './history-list';
 import { ImageStrip } from './image-strip';
 import { LabIcon } from './lab-icon';
+import { dismissDocument, glide, stillMotion } from './glide';
 import { lastConversation, rememberConversation } from './last-conversation';
 import { ModelPanel } from './model-panel';
 import { ACCEPTED_IMAGES, imageFiles, useImages } from './use-images';
@@ -118,7 +120,6 @@ const builtInCatalog = (provider: AiProviderId): ModelCatalogDto => ({
 const topWithin = (body: HTMLElement, element: Element) =>
   element.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
 
-const stillMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 /** Segura o último valor na tela por `ms` depois que ele some, para a saída poder ser animada. */
@@ -291,12 +292,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   /** Pergunta pronta vinda de um gráfico: entra no campo, sem apagar o que já estava escrito, e a pessoa envia. */
   const suggest = useCallback((question: string) => {
     setInput((current) => (current.trim() ? `${current.trimEnd()}\n${question}` : question));
-    const field = inputRef.current;
-    if (field?.checkVisibility?.({ visibilityProperty: true }) === false) {
-      // O documento está cobrindo a conversa: sai da frente para a pessoa ver o pedido.
-      setDocumentTurn(null);
-      requestAnimationFrame(() => field.focus({ preventScroll: true }));
-    } else field?.focus({ preventScroll: true });
+    inputRef.current?.focus({ preventScroll: true });
   }, []);
 
   const change = useCallback((update: (config: AssistantClientConfig) => AssistantClientConfig) => {
@@ -423,37 +419,42 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  /** A janela muda de largura e o texto se rearruma: segura o cartão no mesmo lugar até ela parar. */
-  function holdCard(index: number) {
-    const body = bodyRef.current;
-    const card = body?.querySelector(`[data-turn="${index}"] [data-opened]`);
-    if (!body || !card) return;
-    const gap = () => body.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom;
-    const wanted = Math.max(12, gap());
-    const until = performance.now() + 480;
-    quietUntil.current = until + 100;
-    const step = () => {
-      // Coberta pelo documento, em tela estreita, a conversa não se mexe.
-      if (!card.isConnected) return;
-      body.scrollTop += wanted - gap();
-      if (performance.now() < until) requestAnimationFrame(step);
+  /** Troca o documento ao lado, com o cartão dele parado no mesmo lugar da conversa. */
+  function moveDocument(index: number, change: () => void) {
+    const cardGap = () => {
+      const body = bodyRef.current;
+      const card = body?.querySelector(`[data-turn="${index}"] [data-opened]`);
+      return body && card ? body.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom : null;
     };
-    requestAnimationFrame(step);
+    const before = cardGap();
+    glide(shellRef.current, change, () => {
+      const now = cardGap();
+      if (before === null || now === null) return;
+      quietUntil.current = performance.now() + 250;
+      bodyRef.current!.scrollTop += Math.max(12, before) - now;
+    });
   }
 
   function toggleDocument(index: number) {
     const { id } = turns[index]!;
-    holdCard(index);
+    if (beside && id === documentTurn) return void closeDocument();
     setCurrent(index);
-    setDocumentTurn(beside && id === documentTurn ? null : id);
+    moveDocument(index, () => setDocumentTurn(id));
   }
 
-  function closeDocument() {
+  async function closeDocument() {
     const index = turns.findIndex((turn) => turn.id === documentTurn);
-    if (index >= 0) holdCard(index);
-    setDocumentTurn(null);
-    // O campo só volta a existir na tela depois que o documento sai.
-    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    await dismissDocument(shellRef.current);
+    moveDocument(index, () => setDocumentTurn(null));
+    inputRef.current?.focus({ preventScroll: true });
+  }
+
+  /** O pedido feito no próprio documento. */
+  function askAbout(request: string, passage: Passage) {
+    // O documento cobre a conversa: sai da frente para a pessoa acompanhar a resposta.
+    const covered = inputRef.current?.checkVisibility?.({ visibilityProperty: true }) === false;
+    void ask(request, selected, { passage, about: documentTurn });
+    if (covered) void closeDocument();
   }
 
   function closePanel() {
@@ -514,7 +515,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   }, [running]);
 
   /* ── Perguntar ── */
-  async function ask(question: string, using: ModelRef = selected, options: { replacing?: string; history?: AssistantTurn[]; images?: ChatImage[] } = {}) {
+  async function ask(question: string, using: ModelRef = selected, options: { replacing?: string; history?: AssistantTurn[]; images?: ChatImage[]; passage?: Passage; about?: string | null } = {}) {
     const text = question.trim();
     const key = apiKeyOf(config, using.provider);
     if (!text || sending || !isProviderReady(config, using.provider)) return;
@@ -526,7 +527,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     const abort = new AbortController();
     abortRef.current = abort;
     following.current = true;
-    setTurns([...before, { id, question: text, ...(options.images?.length ? { images: options.images } : {}), requested: using, work: { startedAt, steps: firstSteps(startedAt) } }]);
+    setTurns([...before, { id, question: text, ...(options.images?.length ? { images: options.images } : {}), ...(options.passage ? { passage: options.passage } : {}), requested: using, work: { startedAt, steps: firstSteps(startedAt) } }]);
     setCurrent(before.length);
     setView('chat');
     const patch = (change: (turn: AssistantTurn) => AssistantTurn) =>
@@ -548,8 +549,8 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           effort: config.effort,
           year,
           customInstructions: config.customInstructions.trim() || undefined,
-          messages: chatHistory(past, text, options.images),
-          report: reportToEdit(past, documentTurn),
+          messages: chatHistory(past, text, options.images, options.passage),
+          report: reportToEdit(past, options.about ?? documentTurn),
         }),
       });
       await readEventStream<AssistantStreamEvent>(response, (event) => {
@@ -558,19 +559,23 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           end('error', (turn) => interruptTurn(turn, event.message));
         } else if (event.type === 'done') {
           const { response: result } = event;
-          setFresh(id);
-          if (result.report) setDocumentTurn((shownNow) => (shownNow || window.innerWidth >= ROOM_FOR_DOCUMENT ? id : shownNow));
-          end('answer', (turn) => ({
-            ...turn,
-            answer: {
-              content: result.reply,
-              report: result.report,
-              trace: result.toolTrace,
-              model: { provider: result.provider, id: result.model, label: result.modelLabel },
-              switched: result.modelSwitch,
-            },
-            work: turn.work && { ...turn.work, tookMs: Date.now() - startedAt },
-          }));
+          const arrive = () => {
+            setFresh(id);
+            if (result.report) setDocumentTurn((shownNow) => (shownNow || window.innerWidth >= ROOM_FOR_DOCUMENT ? id : shownNow));
+            end('answer', (turn) => ({
+              ...turn,
+              answer: {
+                content: result.reply,
+                report: result.report,
+                trace: result.toolTrace,
+                model: { provider: result.provider, id: result.model, label: result.modelLabel },
+                switched: result.modelSwitch,
+              },
+              work: turn.work && { ...turn.work, tookMs: Date.now() - startedAt },
+            }));
+          };
+          if (result.report) glide(shellRef.current, arrive);
+          else arrive();
         } else {
           const now = Date.now();
           patch((turn) => (turn.work ? { ...turn, work: { ...turn.work, steps: applyProgress(turn.work.steps, event, now) } } : turn));
@@ -662,7 +667,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
     if (redo >= 0) {
       // Sem a resposta anterior no histórico: o outro modelo a repetiria em vez de consultar.
       const using = { provider: from, id: model.id, label: model.label };
-      void ask(turns[redo]!.question, using, { history: turns.slice(0, redo), images: turns[redo]!.images });
+      void ask(turns[redo]!.question, using, { history: turns.slice(0, redo), images: turns[redo]!.images, passage: turns[redo]!.passage });
       return;
     }
     change((saved) => withModel(saved, from, model.id));
@@ -775,7 +780,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           if (event.key !== 'Escape') return;
           event.preventDefault();
           if (picking) closePanel();
-          else if (beside && (event.target as Element).closest('[data-document]') !== event.currentTarget) closeDocument();
+          else if (beside && (event.target as Element).closest('[data-document]') !== event.currentTarget) void closeDocument();
           else setOpen(false);
         }}
       >
@@ -799,9 +804,9 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
           onDoubleClick={panel.reset}
           onKeyDown={panel.resizeByKey}
         />
-        <div className={styles.main}>
+        <div className={styles.main} data-part="chat">
         <div className={styles.frame}>
-          <div className={`${styles.rail} ${styles.onGreen}`}>
+          <div className={`${styles.rail} ${styles.onGreen}`} data-part="rail">
             <h1 className={styles.title}>Consulta ao orçamento</h1>
             <nav className={styles.questions} aria-label="Perguntas desta conversa">
               {ready &&
@@ -879,7 +884,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
             </div>
           </div>
 
-          <div className={styles.window}>
+          <div className={styles.window} data-part="window">
             <button
               type="button"
               className={`${styles.round} ${styles.expand}`}
@@ -923,6 +928,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
             >
               <div
                 className={styles.body}
+                data-part="text"
                 ref={bodyRef}
                 onScroll={followScroll}
                 onClick={picking ? () => setPicking(null) : undefined}
@@ -1030,6 +1036,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                           {notice && <Swap notice={notice} onPick={() => setPicking({ provider, redo: null })} />}
                           <article className={styles.turn} data-turn={i} data-fresh={turn.id === fresh}>
                             <h2 className={turn.question.length > 160 ? styles.long : undefined}>{turn.question}</h2>
+                            {turn.passage && <p className={styles.about}>{passageLine(turn.passage)}</p>}
                             {turn.images && <ImageStrip images={turn.images} />}
                             {turn.answer ? (
                               <>
@@ -1070,7 +1077,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                                     type="button"
                                     className={styles.link}
                                     disabled={sending}
-                                    onClick={() => void ask(turn.question, selected, { replacing: turn.id, images: turn.images })}
+                                    onClick={() => void ask(turn.question, selected, { replacing: turn.id, images: turn.images, passage: turn.passage })}
                                   >
                                     Tentar de novo
                                   </button>
@@ -1246,8 +1253,10 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
             versions={versions}
             turn={documentTurn!}
             onVersion={setDocumentTurn}
-            onClose={closeDocument}
-            onAsk={suggest}
+            onClose={() => void closeDocument()}
+            onAsk={askAbout}
+            sending={sending}
+            arrived={documentTurn === fresh}
           />
         )}
       </div>

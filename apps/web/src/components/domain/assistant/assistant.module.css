@@ -65,7 +65,8 @@
 .handle[data-edge='top']::after { top: 2px; left: calc(50% - 40px); width: 40px; height: 3px; border-radius: 2px; background: #fff; opacity: 0; }
 .handle:hover::after { opacity: 1; }
 /* A conversa mede a própria largura: com um documento ao lado, volta ao desenho estreito. */
-.main { flex: 1; height: 100%; container: conversa / size; }
+/* Ao abrir, ela desliza por cima do documento, que vai sendo descoberto. */
+.main { flex: 1; height: 100%; position: relative; z-index: 1; background: var(--g); box-shadow: 0 0 0 2px var(--g); container: conversa / size; }
 .frame { position: relative; height: 100%; padding: 0 8px 8px; display: grid; grid-template: auto minmax(0, 1fr) / 100%; }
 
 .rail { display: flex; align-items: center; min-height: 56px; padding: 6px 84px 4px 20px; }
@@ -230,15 +231,39 @@
 .docSave:disabled { opacity: 0.6; cursor: progress; }
 .docSave svg { width: 16px; height: 16px; }
 .docStage { position: relative; overflow: hidden; border-radius: 22px 22px 6px 22px; background: #ebecee; color: var(--ink); }
-.pages { height: 100%; overflow: auto; overscroll-behavior: contain; padding: 16px 16px 2px; scrollbar-width: thin; scrollbar-color: #a9adb3 transparent; scrollbar-gutter: stable; }
+.pages { position: relative; height: 100%; overflow: auto; overscroll-behavior: contain; padding: 16px 16px 2px; scrollbar-width: thin; scrollbar-color: #a9adb3 transparent; scrollbar-gutter: stable; }
 .pages:focus-visible { outline-offset: -4px; border-radius: 22px 22px 6px 22px; outline-color: var(--g); }
 .pages[data-stale='true'] { opacity: 0.55; }
 .docNote { position: absolute; left: 50%; top: 16px; translate: -50% 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; width: max-content; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 18px; background: #fff; font-size: 14px; }
 .docNote .ring { width: 18px; height: 18px; border-radius: 50%; }
 .docNote .link:focus-visible { outline-color: var(--g); }
-.docAsk { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; z-index: 2; display: flex; align-items: center; gap: 9px; padding: 11px 18px; border-radius: 22px; background: var(--g); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; }
-.docAsk:hover { background: var(--gt); }
-.docAsk svg { width: 16px; height: 16px; }
+/* A folha em branco, no desenho da capa, até o documento chegar: ele entra por baixo dela. */
+.paper { position: absolute; inset: 0; z-index: 1; overflow: hidden; scrollbar-gutter: stable; scrollbar-width: thin; padding: 16px 16px 0; background: #ebecee; pointer-events: none; }
+.paper[data-done='true'] { opacity: 0; visibility: hidden; }
+.paper > div { position: relative; width: 100%; max-width: 900px; margin: 0 auto; aspect-ratio: 210 / 297; background: linear-gradient(var(--g) 0 0) 0 0 / 100% 50% no-repeat #fff; container-type: inline-size; }
+.paper > div::before { content: ''; position: absolute; inset: 0 0 38%; background: var(--g); border-radius: 0 0 12.4cqw 12.4cqw; }
+.paper :is(i, b) { position: absolute; left: 11.9%; border-radius: 1cqw; background: rgb(255 255 255 / 0.16); }
+.paper i { top: 7.7%; width: 11.5cqw; height: 11.5cqw; border-radius: 50%; }
+.paper b { top: 46%; width: 62%; height: 4cqw; }
+.paper b + b { top: 51.4%; width: 41%; }
+
+/* O pedido de mudança, preso ao trecho marcado. */
+.pages[data-over='true'] { cursor: pointer; }
+.passageSpot { position: absolute; z-index: 4; }
+.passage { padding: 8px 8px 11px 16px; border-radius: 22px 22px 6px 22px; background: #fff; color: var(--ink); box-shadow: 0 0 0 1.5px var(--g2), 0 14px 34px rgb(23 32 26 / 0.2); font-size: 14px; }
+.passage p { display: flex; align-items: center; gap: 9px; }
+.passage p b { flex: none; font-weight: 600; color: var(--gt); }
+.passage p span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink2); font-size: 13px; }
+.passage p .round { width: 30px; height: 30px; margin-left: auto; color: var(--ink2); }
+.passage p .round:hover { background: var(--p); color: var(--gt); }
+.passage p svg { width: 16px; height: 16px; }
+.passage > div { display: flex; align-items: flex-end; gap: 8px; margin: 3px 0 7px; }
+.passage textarea { flex: 1; resize: none; border: 0; outline: 0; background: none; font-size: 16px; line-height: 1.45; max-height: 92px; padding: 6px 0; field-sizing: content; }
+.passage textarea::placeholder { color: var(--ink2); opacity: 1; }
+.passage nav { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; }
+.passage nav button:disabled { opacity: 0.5; }
+.pages .passage :focus-visible:not(textarea) { outline-color: var(--g); }
+.turn > .about { margin: -3px 0 10px; font-size: 13.5px; color: var(--ink2); }
 .pages :global(.pdf-page) { position: relative; background: #fff; overflow: hidden; }
 .pages :global(.pdf-page) canvas { display: block; width: 100%; height: 100%; }
 /* O texto invisível por cima da imagem da página, para selecionar e copiar. */
@@ -246,6 +271,9 @@
 .pages :global(.pdf-text) :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
 .pages :global(.pdf-text) :global(.markedContent) { display: contents; }
 .pages :global(.pdf-text) > :not(:global(.markedContent)), .pages :global(.pdf-text) :global(.markedContent) span:not(:global(.markedContent)) { --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pages :global(.pdf-text) > :global(.pdf-rest) { position: absolute; inset: 100% 0 0; z-index: 0; user-select: none; transform: none; }
+.pages[data-selecting='true'] :global(.pdf-text) > :global(.pdf-rest) { top: 0; }
+.pages :global(.pdf-text) :is(span, br) { z-index: 1; }
 .pages :global(.pdf-text) ::selection { background: rgb(53 120 79 / 0.28); }
 /* Sem largura para os dois, o documento cobre a conversa, que continua no lugar em que estava. */
 @container janela (max-width: 799px) {
@@ -609,10 +637,9 @@
   .shell[data-open='true'] .frame { opacity: 1; transition: opacity 0.22s 0.08s; }
   .shell[data-open='true'] .rail { animation: descer 0.44s 0.1s var(--sai) backwards; }
   .shell[data-open='true'] .stage { animation: encaixar 0.5s 0.06s var(--sai) backwards; }
-  .main { transition: flex-basis 0.36s var(--sai); }
-  .docStage { animation: encaixar 0.5s var(--sai) backwards; }
-  .docHead { animation: surgir 0.3s 0.1s backwards; }
-  .docAsk { animation: subir-pouco 0.24s var(--sai); }
+  .passage { animation: subir-pouco 0.24s var(--sai); }
+  .docWait { animation: surgir 0.2s 0.5s backwards; }
+  .paper { transition: opacity 0.26s, visibility 0s 0.26s; }
   .pages { transition: opacity 0.2s; }
   .launcher { transition: background-color 0.15s; }
   .launcher[data-open='false'] { animation: surgir 0.2s 0.2s backwards; }

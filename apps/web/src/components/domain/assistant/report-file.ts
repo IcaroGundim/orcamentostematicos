@@ -2,6 +2,7 @@ import type { Report, ReportFormat } from '@/lib/ai-assistant/report-format';
 import { fileName } from '@/lib/ai-assistant/visual-export';
 import { apiResponse } from '@/lib/api';
 import { downloadBlob } from '@/lib/export-utils';
+import { loadReader } from './document-view';
 
 const EXTENSIONS: Record<ReportFormat, string> = { pdf: 'pdf', word: 'docx' };
 const TYPES: Record<ReportFormat, string> = { pdf: 'application/pdf', word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
@@ -26,6 +27,13 @@ export function reportFile(report: Report, format: ReportFormat): Promise<Blob> 
   ready.set(key, file);
   if (ready.size > KEEP) ready.delete(ready.keys().next().value!);
   return file;
+}
+
+/** Quem passa o mouse no cartão deve abrir o documento em seguida: ele já vai sendo buscado. */
+export function warmUp(report: Report) {
+  const format = report.formats[0]!;
+  loadReader(format).catch(() => {});
+  reportFile(report, format).catch(() => {}); // o erro aparece se a pessoa abrir
 }
 
 export async function downloadReport(report: Report, format: ReportFormat): Promise<void> {

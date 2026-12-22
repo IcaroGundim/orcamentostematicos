@@ -1,6 +1,7 @@
 /** A conversa do assistente: histórico enviado e avisos de troca de modelo (puro, sem I/O). */
 
 import { withinImageLimit, type ChatImage } from './images';
+import { withPassage, type Passage } from './passage';
 import type { Report } from './report-format';
 import type { AiProviderId, ChatTurnMessage, ModelSwitch, ToolTraceItem } from './types';
 import { interruptSteps, type WorkStep } from './work-log';
@@ -15,6 +16,8 @@ export interface AssistantTurn {
   id: string;
   question: string;
   images?: ChatImage[];
+  /** Trecho marcado no documento, sobre o qual é o pedido. */
+  passage?: Passage;
   /** Modelo escolhido quando a pergunta saiu. */
   requested: ModelRef;
   answer?: {
@@ -61,15 +64,15 @@ function spoken({ answer }: AssistantTurn): string {
 }
 
 /** Só entra no histórico o que foi respondido: pergunta sem resposta confunde o modelo. */
-export function chatHistory(turns: readonly AssistantTurn[], question: string, images?: ChatImage[]): ChatTurnMessage[] {
+export function chatHistory(turns: readonly AssistantTurn[], question: string, images?: ChatImage[], passage?: Passage): ChatTurnMessage[] {
   const answered = turns.filter((turn) => turn.answer);
   const past = answered
     .slice(-MAX_PAST_TURNS)
     .flatMap((turn): ChatTurnMessage[] => [
-      { role: 'user', content: turn.question, images: turn.images },
+      { role: 'user', content: withPassage(turn.question, turn.passage, 400), images: turn.images },
       { role: 'assistant', content: spoken(turn).slice(0, MAX_ANSWER_CHARS) },
     ]);
-  return withinImageLimit([...past, { role: 'user', content: question, images }]);
+  return withinImageLimit([...past, { role: 'user', content: withPassage(question, passage), images }]);
 }
 
 /** Aviso que antecede uma pergunta, quando quem responde mudou. */

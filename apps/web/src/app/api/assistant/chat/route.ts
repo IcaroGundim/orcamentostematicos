@@ -12,6 +12,7 @@ import { eventStreamResponse } from '@/lib/ai-assistant/event-stream';
 import { createReportBook, parseReport } from '@/lib/ai-assistant/report-spec';
 import { chatImageSchema, MAX_SENT_IMAGES } from '@/lib/ai-assistant/images';
 import { runAssistantHarness } from '@/lib/ai-assistant/harness';
+import { answerWithoutLatex } from '@/lib/ai-assistant/latex-retry';
 import { loadModelCatalog } from '@/lib/ai-assistant/model-catalog';
 import { isListed, replacementsFor } from '@/lib/ai-assistant/model-fallback';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
@@ -96,21 +97,29 @@ export async function POST(req: NextRequest) {
       const executeTool = createBudgetToolExecutor({ user: user!, defaultYear, charts, reports });
 
       if (isAgent(provider)) {
-        const result = await runAgent({
-          userId: user!.id,
-          agent: provider,
-          model: requested,
-          effort,
-          systemPrompt,
+        const result = await answerWithoutLatex({
           messages,
-          tools: BUDGET_ASSISTANT_TOOLS,
-          executeTool,
+          reports,
           onProgress: send,
           signal,
+          run: (asked, onProgress) =>
+            runAgent({
+              userId: user!.id,
+              agent: provider,
+              model: requested,
+              effort,
+              systemPrompt,
+              messages: asked,
+              tools: BUDGET_ASSISTANT_TOOLS,
+              executeTool,
+              onProgress,
+              signal,
+            }),
         });
         const models = await agentModels(user!.id, provider).catch(() => []);
         const response: AssistantChatResponse = {
-          ...reports.finish(result.reply),
+          reply: result.reply,
+          report: result.report,
           toolTrace: result.toolTrace,
           usage: result.usage,
           provider,
@@ -135,23 +144,31 @@ export async function POST(req: NextRequest) {
       const nameOf = (id: string) => optionOf(id)?.label ?? id;
       if (retired) send({ type: 'switch', from: nameOf(requested), to: nameOf(model!), reason: 'retired' });
 
-      const result = await runAssistantHarness({
-        provider,
-        model: model!,
-        fallbackModels,
-        apiKey,
-        systemPrompt,
+      const result = await answerWithoutLatex({
         messages,
-        effort,
-        tools: BUDGET_ASSISTANT_TOOLS,
-        executeTool,
+        reports,
         onProgress: (event) =>
           send(event.type === 'switch' ? { ...event, from: nameOf(event.from), to: nameOf(event.to) } : event),
         signal,
+        run: (asked, onProgress) =>
+          runAssistantHarness({
+            provider,
+            model: model!,
+            fallbackModels,
+            apiKey,
+            systemPrompt,
+            messages: asked,
+            effort,
+            tools: BUDGET_ASSISTANT_TOOLS,
+            executeTool,
+            onProgress,
+            signal,
+          }),
       });
 
       const response: AssistantChatResponse = {
-        ...reports.finish(result.reply),
+        reply: result.reply,
+        report: result.report,
         toolTrace: result.toolTrace,
         usage: result.usage,
         provider,

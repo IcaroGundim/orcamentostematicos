@@ -2,7 +2,7 @@ import { DownloadIcon, PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-re
 import { useState } from 'react';
 import { REPORT_FORMAT_LABELS, type Report, type ReportFormat } from '@/lib/ai-assistant/report-format';
 import styles from './assistant.module.css';
-import { downloadReport } from './report-file';
+import { downloadReport, warmUp } from './report-file';
 
 /** O documento entregue: a capa em miniatura, baixar e, com um clique em qualquer ponto, abrir ou fechar ao lado. */
 export function ReportCard({ report, opened, onToggle }: { report: Report; opened: boolean; onToggle: () => void }) {
@@ -23,7 +23,7 @@ export function ReportCard({ report, opened, onToggle }: { report: Report; opene
   }
 
   return (
-    <section className={styles.report} aria-label={`Relatório: ${report.title}`} data-opened={opened}>
+    <section className={styles.report} aria-label={`Relatório: ${report.title}`} data-opened={opened} onPointerEnter={() => warmUp(report)} onFocus={() => warmUp(report)}>
       <div className={styles.reportTop}>
         <div className={styles.reportCover} aria-hidden>
           <i />

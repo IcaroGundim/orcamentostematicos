@@ -403,7 +403,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     name: REPORT_TOOL,
     label: 'Relatório',
     description:
-      'Monta um relatório para baixar em Word e PDF. Use SOMENTE quando a pessoa pedir expressamente um relatório, documento, Word ou PDF; qualquer outra pergunta é respondida na conversa. Chame por último, depois das consultas e dos gráficos, com o texto completo. Para mudar um relatório que já existe, use edit_report.',
+      'Monta um relatório para baixar em Word e PDF. Use SOMENTE quando a pessoa pedir expressamente um relatório, documento, Word, PDF ou algo em LaTeX (o sistema compila e entrega o PDF); qualquer outra pergunta é respondida na conversa. Chame por último, depois das consultas e dos gráficos, com o texto completo. Para mudar um relatório que já existe, use edit_report.',
     parameters: {
       type: 'object',
       properties: {

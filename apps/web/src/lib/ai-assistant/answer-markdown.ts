@@ -95,9 +95,13 @@ const MATH_BLOCKS = [
   ['\\[', '\\]'],
 ] as const;
 
-export function parseAnswer(content: string): AnswerBlock[] {
+export const parseAnswer = (content: string): AnswerBlock[] => parseBlocks(content).map(({ block }) => block);
+
+/** Cada bloco com as linhas que ocupa no texto (`to` já é a seguinte). */
+export function parseBlocks(content: string): Array<{ block: AnswerBlock; from: number; to: number }> {
   const lines = content.split('\n').map((line) => line.trimEnd());
   const blocks: AnswerBlock[] = [];
+  const places: Array<{ from: number; to: number }> = [];
   let i = 0;
   const take = (test: (line: string) => boolean): string[] => {
     const start = i;
@@ -129,6 +133,7 @@ export function parseAnswer(content: string): AnswerBlock[] {
   };
 
   while (i < lines.length) {
+    const from = i;
     const line = lines[i]!;
     const fence = line.match(FENCE);
     const heading = line.match(HEADING);
@@ -170,8 +175,9 @@ export function parseAnswer(content: string): AnswerBlock[] {
       blocks.push({ type: 'paragraph', text: line });
       i += 1;
     }
+    if (blocks.length > places.length) places.push({ from, to: i });
   }
-  return blocks;
+  return blocks.map((block, n) => ({ block, ...places[n]! }));
 }
 
 /**

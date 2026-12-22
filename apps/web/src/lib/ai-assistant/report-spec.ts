@@ -73,7 +73,7 @@ export function parseReport(input: unknown, today: string): Parsed {
   const body = cleanBody(raw.body, title);
   const problem = parseAnswer(body).reduce<string | null>((found, block) => found ?? blockProblem(block), null);
   if (problem) return { problem };
-  const asked = (Array.isArray(raw.formats) ? raw.formats : [raw.formats]).map((item) => (item === 'docx' ? 'word' : item));
+  const asked = (Array.isArray(raw.formats) ? raw.formats : [raw.formats]).map((item) => (item === 'docx' ? 'word' : item === 'latex' || item === 'tex' ? 'pdf' : item));
   const formats = REPORT_FORMATS.filter((format) => asked.includes(format));
   const changes = Array.isArray(raw.changes) ? raw.changes.flatMap((item) => line(item, 200) ?? []).slice(0, 30) : [];
   return {
