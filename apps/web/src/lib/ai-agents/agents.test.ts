@@ -74,6 +74,12 @@ describe('contas separadas por usuário', () => {
     expect((await listAccounts('bia')).map((account) => account.agent)).toEqual(['codex-cli']);
     await expect(requireAccount('bia', 'claude-cli')).rejects.toMatchObject({ status: 403 });
     vi.stubEnv('ASSISTANT_CLAUDE_USERS', '');
+    vi.stubEnv('ASSISTANT_AGENTS', 'antigravity-cli');
+    expect(await agentsFor('bia')).toEqual(['antigravity-cli']);
+    vi.stubEnv('ASSISTANT_ANTIGRAVITY_USERS', 'ana@exemplo.test');
+    expect(await agentsFor('ana')).toEqual(['antigravity-cli']);
+    expect(await agentsFor('bia')).toEqual([]);
+    vi.stubEnv('ASSISTANT_ANTIGRAVITY_USERS', undefined);
     vi.stubEnv('ASSISTANT_AGENTS', 'codex-cli');
   });
 

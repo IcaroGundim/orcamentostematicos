@@ -81,12 +81,13 @@ Tudo com o **mesmo usuário Linux que roda o Orçamentos** (veja com `ps aux | g
 
 5. Cada pessoa precisa do próprio login no Orçamentos. Quem divide um login divide também a assinatura.
 
-## Antes de ligar o Antigravity
+## Antes de abrir o Antigravity a todos
 
-Deixe `antigravity-cli` fora da lista até passar por duas provas na VPS, com uma conta de teste:
+Com `ASSISTANT_ANTIGRAVITY_USERS` (e-mails separados por vírgula), ele só aparece para essas pessoas. Sem
+a variável, aparece para todos os administradores da SEPLAN. Comece com um e-mail só e confira:
 
-- **Separação das contas**, pelos passos acima. No Windows ele usa o cofre do sistema e ignora a pasta;
-  no Linux sem sessão gráfica deve usar arquivos, mas isso ainda não foi testado.
+- **Separação das contas.** Conferida na VPS em 22/12/2026, na 1.6.2: no Linux o login fica em arquivo, na
+  pasta de cada um. No Windows ele usa o cofre do sistema e ignora a pasta.
 - **Restrição.** `agy --agent nao-existe -p oi`, numa pasta vazia, precisa dar erro. Depois, pelo
   assistente, peça o conteúdo de `/etc/hostname`: ele não pode conseguir. Se conseguir, tire o agente
   da lista na hora, porque ele também leria os arquivos do sistema e as contas dos outros.

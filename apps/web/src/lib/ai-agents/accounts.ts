@@ -41,18 +41,23 @@ export function enabledAgents(): AiAgentId[] {
   return AI_AGENT_IDS.filter((id) => listed.includes(id));
 }
 
+const emailList = (value: string) => value.toLowerCase().split(',').map((email) => email.trim()).filter(Boolean);
+
 /**
  * Os agentes liberados para esta pessoa. O Claude só vale para os e-mails de
  * `ASSISTANT_CLAUDE_USERS`; sem a lista, para ninguém: os termos da Anthropic não deixam
- * claro se ele pode ser oferecido às equipes.
+ * claro se ele pode ser oferecido às equipes. No Antigravity, `ASSISTANT_ANTIGRAVITY_USERS`
+ * serve para testar antes de abrir; sem ela, vale para todos.
  */
 export async function agentsFor(userId: string): Promise<AiAgentId[]> {
   const agents = enabledAgents();
-  if (!agents.includes('claude-cli')) return agents;
-  const emails = (process.env.ASSISTANT_CLAUDE_USERS ?? '').toLowerCase().split(',').map((email) => email.trim()).filter(Boolean);
-  const user = emails.length ? await prisma.user.findUnique({ where: { id: userId }, select: { email: true, active: true } }) : null;
-  const allowed = !!user?.active && emails.includes(user.email.trim().toLowerCase());
-  return allowed ? agents : agents.filter((id) => id !== 'claude-cli');
+  const limits: Partial<Record<AiAgentId, string[]>> = { 'claude-cli': emailList(process.env.ASSISTANT_CLAUDE_USERS ?? '') };
+  const testers = process.env.ASSISTANT_ANTIGRAVITY_USERS;
+  if (testers !== undefined) limits['antigravity-cli'] = emailList(testers);
+  if (!agents.some((id) => limits[id])) return agents;
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, active: true } });
+  const email = user?.active ? user.email.trim().toLowerCase() : null;
+  return agents.filter((id) => !limits[id] || (email !== null && limits[id].includes(email)));
 }
 
 const slot = (userId: string, agent: AiAgentId) => `${userId}:${agent}`;

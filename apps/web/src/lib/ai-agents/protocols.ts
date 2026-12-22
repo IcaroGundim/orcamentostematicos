@@ -219,6 +219,8 @@ export function buildInvocation(agent: AiAgentId, call: AgentCall): AgentInvocat
   return {
     args: [
       '--agent', MCP_NAME, '--sandbox', '--disable-slash-commands',
+      // O servidor compartilhado do programa atenderia várias pessoas pelo mesmo processo.
+      '--no-server',
       // Sem isto as consultas são negadas em silêncio; a proteção é a lista vazia de ferramentas do agente.
       '--dangerously-skip-permissions',
       '--input-format', 'stream-json', '--output-format', 'stream-json', ...model,
