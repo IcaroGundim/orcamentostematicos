@@ -14,7 +14,11 @@ vi.mock('node:child_process', async (original) => {
   return { ...real, spawn: (_file: string, args: string[], options: object) => real.spawn(process.execPath, [fake, ...args], options) };
 });
 
-import { agentModels, describeAccount, enabledAgents, removeAccounts, requireAccount, startLogin } from './accounts';
+vi.mock('@/lib/prisma', () => ({
+  prisma: { user: { findUnique: async ({ where }: { where: { id: string } }) => ({ email: `${where.id}@exemplo.test`, active: where.id !== 'inativa' }) } },
+}));
+
+import { agentModels, agentsFor, describeAccount, enabledAgents, listAccounts, removeAccounts, requireAccount, startLogin } from './accounts';
 import { openMcpServer } from './mcp-server';
 import { accountHome } from './process';
 import { runAgent, transcript, type RunAgentOptions } from './run';
@@ -58,6 +62,18 @@ describe('contas separadas por usuário', () => {
     expect(enabledAgents()).toEqual(['codex-cli']);
     vi.stubEnv('ASSISTANT_AGENTS', '');
     expect(enabledAgents()).toEqual([]);
+    vi.stubEnv('ASSISTANT_AGENTS', 'codex-cli');
+  });
+
+  it('o Claude só aparece para quem está na lista', async () => {
+    vi.stubEnv('ASSISTANT_AGENTS', 'codex-cli,claude-cli');
+    expect(await agentsFor('ana')).toEqual(['codex-cli']);
+    vi.stubEnv('ASSISTANT_CLAUDE_USERS', 'Ana@exemplo.test, inativa@exemplo.test');
+    expect(await agentsFor('ana')).toContain('claude-cli');
+    expect(await agentsFor('inativa')).toEqual(['codex-cli']);
+    expect((await listAccounts('bia')).map((account) => account.agent)).toEqual(['codex-cli']);
+    await expect(requireAccount('bia', 'claude-cli')).rejects.toMatchObject({ status: 403 });
+    vi.stubEnv('ASSISTANT_CLAUDE_USERS', '');
     vi.stubEnv('ASSISTANT_AGENTS', 'codex-cli');
   });
 

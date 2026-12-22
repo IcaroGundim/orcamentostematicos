@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { cancelLogin, describeAccount, disconnect, enabledAgents, listAccounts, startLogin, submitLoginCode } from '@/lib/ai-agents/accounts';
+import { agentsFor, cancelLogin, describeAccount, disconnect, listAccounts, startLogin, submitLoginCode } from '@/lib/ai-agents/accounts';
 import { AI_AGENT_IDS } from '@/lib/ai-assistant/types';
 import { badRequest, getAuthUser, ok, requireRoles } from '@/lib/auth-server';
 
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest('Parâmetros inválidos.');
   const { agent, action, code } = parsed.data;
   // Sair continua possível num agente que foi desligado: o login ainda está no servidor.
-  if (action !== 'disconnect' && !enabledAgents().includes(agent)) return badRequest('Este agente não está liberado no servidor.');
+  if (action !== 'disconnect' && !(await agentsFor(user!.id)).includes(agent)) return badRequest('Este agente não está liberado para você.');
 
   if (action === 'connect') await startLogin(user!.id, agent);
   else if (action === 'cancel') cancelLogin(user!.id, agent);

@@ -5,6 +5,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { AI_AGENT_IDS, AI_PROVIDERS, type AgentAccountDto, type AgentLoginDto, type AiAgentId, type AiModelOption } from '@/lib/ai-assistant/types';
 import { AiProviderError } from '@/lib/ai-assistant/providers';
+import { prisma } from '@/lib/prisma';
 import { accountHome, agentsRoot, ensureHome, findBinary, runProcess, startProcess, type AgentProcess } from './process';
 import { asksLoginMethod, CLAUDE_MODELS, parseAntigravityModels, parseCodexFeatures, parseCodexModels, restrictCodexCatalog, parseLoginScreen, parseLoginStatus, STATUS_ARGS, type LoginStatus } from './protocols';
 
@@ -38,6 +39,20 @@ const memory = (shared.__agentAccounts ??= { logins: new Map(), status: new Map(
 export function enabledAgents(): AiAgentId[] {
   const listed = (process.env.ASSISTANT_AGENTS ?? '').split(',').map((id) => id.trim());
   return AI_AGENT_IDS.filter((id) => listed.includes(id));
+}
+
+/**
+ * Os agentes liberados para esta pessoa. O Claude só vale para os e-mails de
+ * `ASSISTANT_CLAUDE_USERS`; sem a lista, para ninguém: os termos da Anthropic não deixam
+ * claro se ele pode ser oferecido às equipes.
+ */
+export async function agentsFor(userId: string): Promise<AiAgentId[]> {
+  const agents = enabledAgents();
+  if (!agents.includes('claude-cli')) return agents;
+  const emails = (process.env.ASSISTANT_CLAUDE_USERS ?? '').toLowerCase().split(',').map((email) => email.trim()).filter(Boolean);
+  const user = emails.length ? await prisma.user.findUnique({ where: { id: userId }, select: { email: true, active: true } }) : null;
+  const allowed = !!user?.active && emails.includes(user.email.trim().toLowerCase());
+  return allowed ? agents : agents.filter((id) => id !== 'claude-cli');
 }
 
 const slot = (userId: string, agent: AiAgentId) => `${userId}:${agent}`;
@@ -93,13 +108,13 @@ export async function describeAccount(userId: string, agent: AiAgentId, fresh = 
   }
 }
 
-export const listAccounts = (userId: string, fresh = false) =>
-  Promise.all(enabledAgents().map((agent) => describeAccount(userId, agent, fresh)));
+export const listAccounts = async (userId: string, fresh = false) =>
+  Promise.all((await agentsFor(userId)).map((agent) => describeAccount(userId, agent, fresh)));
 
 /** Porta única para usar uma conta: a do próprio usuário, conectada e isolada. */
 export async function requireAccount(userId: string, agent: AiAgentId): Promise<{ bin: string; home: string }> {
   const { shortLabel: label } = AI_PROVIDERS[agent];
-  if (!enabledAgents().includes(agent)) throw new AiProviderError(agent, 403, `${label} não está liberado neste servidor.`);
+  if (!(await agentsFor(userId)).includes(agent)) throw new AiProviderError(agent, 403, `${label} não está liberado para você.`);
   const account = await describeAccount(userId, agent);
   if (account.problem) throw new AiProviderError(agent, 503, account.problem);
   if (!account.connected) throw new AiProviderError(agent, 401, `Conecte a sua conta do ${label} nas configurações.`);

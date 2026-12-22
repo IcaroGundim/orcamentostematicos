@@ -26,7 +26,7 @@ const call = (args, stdin = '') => new Promise((ok) => {
   p.stdin.on('error', () => {}); p.stdin.end(stdin);
 });
 let seen = null, inside = null;
-const OK = /^(exec|wait|request_user_input|list_mcp_resources|list_mcp_resource_templates|read_mcp_resource|consulta_teste|mcp__orcamento__consulta_teste)$/;
+const OK = /^(exec|wait|request_user_input|message_user__request_user_input|list_mcp_resources|list_mcp_resource_templates|read_mcp_resource|consulta_teste|mcp__orcamento__consulta_teste)$/;
 let bad = 0;
 const server = http.createServer((q, r) => {
   let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => {

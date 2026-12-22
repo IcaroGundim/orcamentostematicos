@@ -23,8 +23,9 @@ lê-las**. Avise as equipes.
 
 - **Claude:** os termos da Anthropic dizem que um sistema de terceiros não pode oferecer o login do
   claude.ai nem encaminhar pedidos com contas Pro ou Max. Há uma ressalva para quem entra com a própria
-  conta no programa original, mas não está claro que ela cubra este caso. Deixe `claude-cli` **fora** da
-  lista até a Anthropic confirmar por escrito. Enquanto isso, o Claude funciona por chave de API.
+  conta no programa original, mas não está claro que ela cubra este caso. O Claude só
+  aparece para os e-mails de `ASSISTANT_CLAUDE_USERS` (separados por vírgula); sem ela, para ninguém. Não
+  inclua as equipes até a Anthropic confirmar por escrito. Para elas, o Claude funciona por chave de API.
 - **ChatGPT:** não encontramos proibição para este formato, mas a OpenAI recomenda chave de API para
   automação. O login é feito na página da OpenAI; o Orçamentos mostra um código, mas nunca recebe a senha.
 - **Antigravity:** o uso do programa oficial é permitido; juntar ou dividir cotas, não.
