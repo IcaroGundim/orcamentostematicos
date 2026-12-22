@@ -395,7 +395,34 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  /** A janela muda de largura e o texto se rearruma: segura o cartão no mesmo lugar até ela parar. */
+  function holdCard(index: number) {
+    const body = bodyRef.current;
+    const card = body?.querySelector(`[data-turn="${index}"] [data-opened]`);
+    if (!body || !card) return;
+    const gap = () => body.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom;
+    const wanted = Math.max(12, gap());
+    const until = performance.now() + 480;
+    quietUntil.current = until + 100;
+    const step = () => {
+      // Coberta pelo documento, em tela estreita, a conversa não se mexe.
+      if (!card.isConnected) return;
+      body.scrollTop += wanted - gap();
+      if (performance.now() < until) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  function toggleDocument(index: number) {
+    const { id } = turns[index]!;
+    holdCard(index);
+    setCurrent(index);
+    setDocumentTurn(beside && id === documentTurn ? null : id);
+  }
+
   function closeDocument() {
+    const index = turns.findIndex((turn) => turn.id === documentTurn);
+    if (index >= 0) holdCard(index);
     setDocumentTurn(null);
     // O campo só volta a existir na tela depois que o documento sai.
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
@@ -979,7 +1006,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                             {turn.answer ? (
                               <>
                                 <AnswerBody content={turn.answer.content} name={turn.question} onAsk={suggest} />
-                                {turn.answer.report && <ReportCard report={turn.answer.report} opened={beside && turn.id === documentTurn} onOpen={() => setDocumentTurn(turn.id)} />}
+                                {turn.answer.report && <ReportCard report={turn.answer.report} opened={beside && turn.id === documentTurn} onToggle={() => toggleDocument(i)} />}
                                 <div className={styles.meta}>
                                   {config.showToolTrace && <Source trace={turn.answer.trace} />}
                                   <span>

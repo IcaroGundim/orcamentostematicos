@@ -1,11 +1,11 @@
-import { DownloadIcon, PanelRightOpenIcon } from 'lucide-react';
+import { DownloadIcon, PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-react';
 import { useState } from 'react';
 import { REPORT_FORMAT_LABELS, type Report, type ReportFormat } from '@/lib/ai-assistant/report-format';
 import styles from './assistant.module.css';
 import { downloadReport } from './report-file';
 
-/** O documento entregue: a capa em miniatura, abrir ao lado e baixar. */
-export function ReportCard({ report, opened, onOpen }: { report: Report; opened: boolean; onOpen: () => void }) {
+/** O documento entregue: a capa em miniatura, baixar e, com um clique em qualquer ponto, abrir ou fechar ao lado. */
+export function ReportCard({ report, opened, onToggle }: { report: Report; opened: boolean; onToggle: () => void }) {
   const [busy, setBusy] = useState<ReportFormat | null>(null);
   const [note, setNote] = useState('');
 
@@ -25,10 +25,10 @@ export function ReportCard({ report, opened, onOpen }: { report: Report; opened:
   return (
     <section className={styles.report} aria-label={`Relatório: ${report.title}`} data-opened={opened}>
       <div className={styles.reportTop}>
-        <button type="button" className={styles.reportCover} onClick={onOpen} tabIndex={-1} aria-hidden>
+        <div className={styles.reportCover} aria-hidden>
           <i />
           <i />
-        </button>
+        </div>
         <div>
           <h3>{report.title}</h3>
           <p>
@@ -42,9 +42,10 @@ export function ReportCard({ report, opened, onOpen }: { report: Report; opened:
             </ul>
           )}
           <div className={styles.reportActions}>
-            <button type="button" className={styles.toolMain} aria-pressed={opened} disabled={opened} onClick={onOpen}>
-              <PanelRightOpenIcon aria-hidden />
-              {opened ? 'Aberto ao lado' : 'Abrir'}
+            {/* A área deste botão cobre o cartão inteiro (CSS); os de baixar ficam por cima. */}
+            <button type="button" className={styles.reportToggle} aria-expanded={opened} onClick={onToggle}>
+              {opened ? <PanelRightCloseIcon aria-hidden /> : <PanelRightOpenIcon aria-hidden />}
+              {opened ? 'Fechar' : 'Abrir'}
             </button>
             {report.formats.map((format) => (
               <button key={format} type="button" className={styles.tool} disabled={busy !== null} onClick={() => void download(format)} aria-label={`Baixar em ${REPORT_FORMAT_LABELS[format]}`}>
