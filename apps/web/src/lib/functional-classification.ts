@@ -244,11 +244,15 @@ export const AMENDMENT_DEBT_CONTROL_CODES: ReadonlySet<string> = new Set([
 
 /**
  * Uma ação é uma emenda quando o projeto/atividade começa com "8", exceto os
- * códigos de controle da dívida ({@link AMENDMENT_DEBT_CONTROL_CODES}).
+ * códigos de controle da dívida ({@link AMENDMENT_DEBT_CONTROL_CODES}). Até 2023 o
+ * código era outro (1441…, 3441…), e quem identifica é o nome: "EMENDA Nº…".
  */
-export function actionIsAmendment(action: Pick<BudgetAction, 'projectActivity'>): boolean {
+export function actionIsAmendment(
+  action: Pick<BudgetAction, 'projectActivity' | 'application'>,
+): boolean {
   const activity = action.projectActivity.trim();
-  return activity.startsWith('8') && !AMENDMENT_DEBT_CONTROL_CODES.has(activity);
+  if (activity.startsWith('8')) return !AMENDMENT_DEBT_CONTROL_CODES.has(activity);
+  return /^\s*emenda\s*n/i.test(action.application ?? '');
 }
 
 export function actionMatchesFunctionalFilters(

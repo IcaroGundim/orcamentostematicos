@@ -105,7 +105,52 @@ const CENTRAL_PAYROLL_SCOPES: Record<string, CentralPayrollScope> = {
   '23080000': { organizationCode: '452', unitCode: '001' }, // CEPDEC
   '23090000': { organizationCode: '722', unitCode: '001' }, // SEPI
   '80000000': null, // Inativos e pensionistas: sem rateio por secretaria.
+
+  // Exercícios de 2020 a 2023 (códigos 43xx), com a vinculação daqueles anos. Só entram os
+  // que o nome da ação não resolve; em 2019 a folha ainda ficava em cada órgão.
+  '43570000': { organizationCode: '714', unitCode: '001' }, // SEPLAG
+  '43580001': { organizationCode: '711', unitCode: '308' }, // FUNDAC
+  '43610000': { organizationCode: '449', unitCode: '001' }, // REPAC
+  '43620000': { organizationCode: '760', unitCode: '304' }, // FUNBESA
+  '43640000': { organizationCode: '744', unitCode: '206' }, // ITERACRE
+  '43650000': { organizationCode: '753', unitCode: '207' }, // IDAF
+  '43660000': { organizationCode: '719', unitCode: '209' }, // IAPEN
+  '43670000': { organizationCode: '754', unitCode: '210' }, // AGEAC
+  '43690000': { organizationCode: '753', unitCode: '001' }, // SEPA
+  '43700000': { organizationCode: '754', unitCode: '001' }, // SEINFRA
+  '43720000': { organizationCode: '447', unitCode: '001' }, // GMAC
+  '43750000': { organizationCode: '720', unitCode: '001' }, // SEMA / SEMAPI
+  '43770000': { organizationCode: '720', unitCode: '202' }, // IMAC
+  '43780000': { organizationCode: '720', unitCode: '215' }, // IMC
+  '43790000': { organizationCode: '721', unitCode: '302' }, // FUNDHACRE
+  '43800000': { organizationCode: '744', unitCode: '201' }, // DERACRE
+  '43810000': { organizationCode: '759', unitCode: '001' }, // SEET
+  '43820000': { organizationCode: '715', unitCode: '404' }, // COLONACRE
+  '43840000': { organizationCode: '760', unitCode: '307' }, // FADES
+  '43850000': { organizationCode: '754', unitCode: '502' }, // SANACRE
+  '43880000': { organizationCode: '711', unitCode: '308' }, // FUNDAC
+  '43900000': { organizationCode: '717', unitCode: '303' }, // FEM
+  '43920000': { organizationCode: '446', unitCode: '001' }, // Casa Civil
+  '43960000': { organizationCode: '717', unitCode: '306' }, // FDRHCD
+  '43970000': { organizationCode: '719', unitCode: '213' }, // ISE
+  '44110000': { organizationCode: '760', unitCode: '216' }, // PROCON
+  '43950000': null, // Inativos e pensionistas não previdenciários.
 };
+
+/** Autarquias que estavam na SEDUR (744) até 2021 e passaram à SEICT (761) em 2022. */
+const UNITS_MOVED_IN_2022: Record<string, string> = {
+  '43760000': '301', // FUNTAC
+  '43890000': '309', // FAPAC
+  '43990000': '214', // IPEM
+};
+
+/** Destino auditado da ação; `undefined` quando só o nome dela pode dizer. */
+function centralPayrollScope(action: BudgetAction): CentralPayrollScope | undefined {
+  const code = action.projectActivity.trim();
+  const moved = UNITS_MOVED_IN_2022[code];
+  if (moved) return { organizationCode: action.year < 2022 ? '744' : '761', unitCode: moved };
+  return CENTRAL_PAYROLL_SCOPES[code];
+}
 
 /**
  * Elementos de GND 3 que integram o custo da folha quando lançados em uma ação
@@ -294,10 +339,9 @@ export function centralPayrollActionsForTargets(
     const application = normalizedIdentity(action.application);
     if (!application.includes('folha de pagamento')) return false;
 
-    const projectActivity = action.projectActivity.trim();
-    if (Object.prototype.hasOwnProperty.call(CENTRAL_PAYROLL_SCOPES, projectActivity)) {
-      const scope = CENTRAL_PAYROLL_SCOPES[projectActivity];
-      if (!scope) return false;
+    const scope = centralPayrollScope(action);
+    if (scope === null) return false;
+    if (scope) {
       return identities.some(
         (identity) =>
           identity.organizationCode === scope.organizationCode &&

@@ -728,7 +728,9 @@ R$ 300.000,00 de elementos 34/36 fora.
 - a vinculação da ação à secretaria usa o mapa auditado de códigos de
   projeto/atividade (`20260000` SEGOV … `23090000` SEPI; `null` para
   `20530000` — pensões dos hansenianos, GND 3 — e `80000000` — inativos e
-  pensionistas, sem rateio). **Sem rateio e sem aproximação textual**: nomes e
+  pensionistas, sem rateio). De 2020 a 2023 os códigos eram 43xx e têm linhas
+  próprias no mapa; FUNTAC, FAPAC e IPEM trocaram de órgão em 2022
+  (`UNITS_MOVED_IN_2022`). Em 2019 a folha ainda ficava em cada órgão. **Sem rateio e sem aproximação textual**: nomes e
   vínculos administrativos mudam no exercício; o código da ação não. O fallback
   textual (nome ≥ 6 caracteres ou sigla como palavra, com acento normalizado)
   existe para alvos que não têm ação nominal — mas só depois do mapa.
@@ -1909,13 +1911,18 @@ atualizar este documento.
   palavra-chave); mudança de nomenclatura no catálogo pode rebaixar tipos para
   `NAO_IDENTIFICADO`.
 - `CENTRAL_PAYROLL_SCOPES` (`execution-monitor.ts`) e
-  `PAYROLL_ORGANIZATIONS_BY_QDD_SCOPE` (`payroll-scope.ts`) continuam **sem
-  dimensão de exercício**: são chaveados por código de ação e nome de órgão. Num
+  `PAYROLL_ORGANIZATIONS_BY_QDD_SCOPE` (`payroll-scope.ts`) são chaveados por código
+  de ação e nome de órgão, **sem dimensão de exercício** (salvo `UNITS_MOVED_IN_2022`). Num
   exercício cujo QDD renumere as ações de folha, o escopo de pessoal vem vazio —
   o painel mostra estado vazio, nunca zero silencioso.
 - Um exercício não registrado em `CATALOGOS_POR_EXERCICIO` mostra todas as suas
   fontes como "Fonte não catalogada" (seção 12). É o comportamento honesto, mas
-  degrada a aba "Fonte de recurso" até o ano ser registrado. 2025 e 2026 já estão.
+  degrada a aba "Fonte de recurso" até o ano ser registrado. 2025 e 2026 já estão;
+  2019 a 2024 não. Até 2022 o código de fonte tinha 3 dígitos (`100`, `200`…).
+- **Emendas antes de 2024** não têm código iniciado em 8: `actionIsAmendment` as
+  reconhece pelo nome ("EMENDA Nº…"). O QDD de 2019 não identifica nenhuma.
+- **2019 tem órgãos em dobro** (720 e 820, 717 e 817…): a reforma administrativa
+  daquele ano criou códigos 8xx. Está assim no SICAF; os dois somam o total do ano.
 
 ## 14. Referência rápida
 

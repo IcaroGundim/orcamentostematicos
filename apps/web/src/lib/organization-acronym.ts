@@ -16,10 +16,18 @@ const ACRONYM_OVERRIDES: Record<string, string> = {
   '444': 'REPAC',
   '446': 'SECC',
   '447': 'CASMIL',
+  '448': 'CGE',
+  // Código da representação em Brasília até 2023; depois passou a 444.
+  '449': 'REPAC',
   '450': 'GABVICE',
   '452': 'CEPDEC',
   // Cadastrado sem o separador " - ", mas a sigla aparece no fim do nome.
   '720': 'SEMA',
+  // Só em 2019, ano da reforma administrativa.
+  '758': 'PCAC',
+  '854': 'SEINFRA',
+  '859': 'SEET',
+  '860': 'SEASDHM',
 };
 
 /**
@@ -33,9 +41,11 @@ export function organizationAcronym(code: string, name: string): string {
 
   const parts = name.split(' - ');
   if (parts.length > 1) {
-    const last = parts[parts.length - 1].trim();
+    const last = parts[parts.length - 1].trim().replace(/\.$/, '');
     if (last && last.length <= 12 && last === last.toUpperCase()) return last;
   }
 
-  return code;
+  // Nomes de 2019 a 2022: "…TURISMO- SEET", "…SOCIAL-SEDS", "… - SEPLAG.", "…URBANO SEINFRA".
+  const glued = name.trim().match(/(?:-\s*([A-Z]{3,12})|\s(SEINFRA))\.?$/);
+  return glued?.[1] ?? glued?.[2] ?? (code === '714' ? 'SEAD' : code);
 }

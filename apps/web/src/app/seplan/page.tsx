@@ -197,10 +197,10 @@ type DeleteImportResult = {
 };
 
 /**
- * Exercício mais antigo que o sistema comporta. 2025 entrou apenas para comparação
- * com 2026; anos anteriores não fazem parte do escopo.
+ * Exercício mais antigo oferecido na importação. De 2019 a 2025 os anos entram apenas
+ * para comparação; 2019 é o primeiro da série pedida pelo dono do produto.
  */
-const EARLIEST_IMPORT_YEAR = 2025;
+const EARLIEST_IMPORT_YEAR = 2019;
 
 /**
  * Quantas atualizações da base o painel mostra antes de exigir "Ver todas". As
