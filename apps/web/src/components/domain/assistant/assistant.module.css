@@ -195,10 +195,16 @@
 .pickHead { display: flex; align-items: center; padding: 0 0 6px 16px; }
 .pickHead h2 { flex: 1; font-size: 18px; font-weight: 600; }
 .pick .round:not(:disabled):hover { background: var(--g2); }
+.providers, .labs { position: relative; }
+/* Fundo do item escolhido: um só, que desliza (sliding-pill.tsx). */
+.slider { position: absolute; left: 0; top: 0; border-radius: 18px; background: var(--g2); pointer-events: none; }
+.labs .slider { background: #fff; }
+.providers button, .labs button { position: relative; }
+.tab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .providers { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 2px 10px; }
 .providers button { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 18px; color: var(--m); font-size: 14px; }
 .providers button:hover { color: #fff; }
-.providers button[aria-pressed='true'] { background: var(--g2); color: #fff; font-weight: 600; }
+.providers button[aria-pressed='true'] { color: #fff; font-weight: 600; }
 .find { display: flex; align-items: center; gap: 10px; background: var(--g2); border-radius: 20px; padding: 0 16px; margin: 0 2px 8px; }
 .find:has(input[type='search']:focus) { box-shadow: inset 0 0 0 1.5px #fff; }
 .find input[type='search'] { flex: 1; background: none; border: 0; outline: 0; padding: 10px 0; }
@@ -212,8 +218,8 @@
 .providers svg, .labs svg, .list h3 svg { width: 17px; height: 17px; flex: none; }
 .labs { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 2px 6px; }
 .labs button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 38px; height: 34px; padding: 0 11px; border-radius: 17px; color: var(--m); font-size: 14px; }
-.labs button:hover { color: #fff; background: var(--g2); }
-.labs button[aria-pressed='true'] { background: #fff; color: var(--gt); font-weight: 600; }
+.labs button:not([aria-pressed='true']):hover { color: #fff; background: var(--g2); }
+.labs button[aria-pressed='true'] { color: var(--gt); font-weight: 600; }
 .pickNote { padding: 0 16px 8px; font-size: 13.5px; color: var(--m); max-width: 72ch; }
 .pickNote b { color: #fff; font-weight: 600; }
 .list { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--g2) transparent; padding: 0 2px 16px; }
@@ -443,7 +449,20 @@
   .turn[data-fresh='true'] .meta { animation-delay: 0.32s; }
   .swap { animation: surgir 0.4s; }
 
-  .pick { animation: subir 0.34s var(--sai); }
+  /* O painel sobe inteiro e o conteúdo chega logo atrás, de cima para baixo. */
+  .pick { animation: subir 0.46s cubic-bezier(0.22, 1, 0.36, 1); }
+  .picking { animation: fundo 0.01s 0.46s backwards; }
+  .pickHead, .providers, .find, .tab[data-side='0'] { animation: entrar 0.42s var(--sai) backwards; }
+  .pickHead { animation-delay: 0.05s; }
+  .providers { animation-delay: 0.08s; }
+  .find { animation-delay: 0.11s; }
+  .tab[data-side='0'] { animation-delay: 0.14s; }
+  .tab[data-side='1'] { animation: da-direita 0.3s var(--sai); }
+  .tab[data-side='-1'] { animation: da-esquerda 0.3s var(--sai); }
+  .rows { animation: surgir 0.22s; }
+  .slider[data-ready] { transition: translate 0.32s var(--sai), width 0.32s var(--sai), height 0.32s var(--sai); }
+  .providers button, .labs button { transition: color 0.2s, background-color 0.15s; }
+  .option { transition: background-color 0.15s; }
   .pick[data-leaving='true'] { animation: baixar 0.2s cubic-bezier(0.5, 0, 0.8, 0.4) forwards; }
   .model span { animation: nome 0.45s var(--sai); }
   .model svg:last-child { transition: rotate 0.25s var(--sai); }
@@ -461,6 +480,9 @@
 @keyframes girar { to { rotate: 1turn; } }
 @keyframes correr { from { background-position: -40px 0, -110px 0, -170px 0, 0 0; } to { background-position: calc(100% + 170px) 0, calc(100% + 100px) 0, calc(100% + 40px) 0, 0 0; } }
 @keyframes subir { from { transform: translateY(100%); } }
+@keyframes fundo { from { background: #fff; } }
+@keyframes da-direita { from { opacity: 0; transform: translateX(36px); } }
+@keyframes da-esquerda { from { opacity: 0; transform: translateX(-36px); } }
 @keyframes baixar { to { transform: translateY(100%); } }
 @keyframes nome { from { transform: translateY(110%); opacity: 0; } }
 @media print { .shell, .launcher { display: none; } }

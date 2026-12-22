@@ -91,6 +91,8 @@ a variável, aparece para todos os administradores da SEPLAN. Comece com um e-ma
 - **Restrição.** `agy --agent nao-existe -p oi`, numa pasta vazia, precisa dar erro. Depois, pelo
   assistente, peça o conteúdo de `/etc/hostname`: ele não pode conseguir. Se conseguir, tire o agente
   da lista na hora, porque ele também leria os arquivos do sistema e as contas dos outros.
+  Conferida na VPS em 22/12/2026, na 1.6.2: sem as travas ele lê o arquivo; com elas, nenhum dos cinco
+  modelos testados conseguiu.
 
 ## Quando algo falha
 
