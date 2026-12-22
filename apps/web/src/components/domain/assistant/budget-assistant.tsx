@@ -74,6 +74,7 @@ import { EffortPill } from './effort-pill';
 import { HistoryList } from './history-list';
 import { ImageStrip } from './image-strip';
 import { LabIcon } from './lab-icon';
+import { lastConversation, rememberConversation } from './last-conversation';
 import { ModelPanel } from './model-panel';
 import { ACCEPTED_IMAGES, imageFiles, useImages } from './use-images';
 import { useHistory } from './use-history';
@@ -258,6 +259,33 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
   const sending = turns.some(isPending);
   const history = useHistory(conversation, turns, open && ready);
   const zoom = CHAT_FONT_SIZE_OPTIONS.find((option) => option.id === config.fontSize)?.zoom ?? 1;
+
+  /* ── Voltar à conversa depois de recarregar ── */
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  const [restored, setRestored] = useState(false);
+  const restoring = useRef(false);
+  useEffect(() => {
+    if (!ready || restoring.current) return;
+    restoring.current = true;
+    const last = lastConversation();
+    if (!last) return setRestored(true);
+    void history.read(last.id).then((content) => {
+      // Quem já começou outra pergunta enquanto ela vinha fica na nova.
+      if (content?.length && turnsRef.current.length === 0) {
+        setConversation(last.id);
+        setTurns(content);
+        setCurrent(content.length - 1);
+        setDocumentTurn(last.document);
+        setView('chat');
+        if (last.open) setOpen(true);
+      }
+      setRestored(true);
+    });
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (restored) rememberConversation(turns.length > 0 ? { id: conversation, open, document: documentTurn } : null);
+  }, [restored, conversation, turns.length, open, documentTurn]);
 
   /* ── Configuração ── */
   /** Pergunta pronta vinda de um gráfico: entra no campo, sem apagar o que já estava escrito, e a pessoa envia. */
