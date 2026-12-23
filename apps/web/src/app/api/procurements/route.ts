@@ -13,6 +13,8 @@ import {
   type ProcurementType,
   type ProcurementWireDto,
 } from '@/lib/procurement';
+import { applyCorrections } from '@/lib/procurement-corrections';
+import { loadProcurementCorrections } from '@/lib/procurement-corrections-store';
 
 type ProcurementRow = Awaited<ReturnType<typeof prisma.procurementRecord.findMany>>[number];
 
@@ -109,7 +111,7 @@ export async function GET(req: NextRequest) {
     catalogRows.map((r) => r.year),
   );
 
-  const [rows, otherContracts, orgs, units] = await Promise.all([
+  const [rows, otherContracts, orgs, units, corrections] = await Promise.all([
     prisma.procurementRecord.findMany({
       where: { year },
       orderBy: [{ type: 'asc' }, { estimatedValue: 'desc' }, { number: 'asc' }],
@@ -139,6 +141,7 @@ export async function GET(req: NextRequest) {
           where: { year: catalogYear },
           select: { organizationCode: true, code: true, name: true },
         }),
+    loadProcurementCorrections(),
   ]);
 
   const orgNameByCode = new Map(orgs.map((o) => [o.code, o.name]));
@@ -153,14 +156,18 @@ export async function GET(req: NextRequest) {
   });
 
   // Vigentes hoje, de qualquer outro ano (o ano escolhido já vem inteiro acima).
-  const activeContractsOtherYears = mergeDuplicateProcurementRows(otherContracts.map(toDto)).filter((rec) => {
+  const activeContractsOtherYears = applyCorrections(
+    mergeDuplicateProcurementRows(otherContracts.map(toDto)),
+    corrections,
+  ).filter((rec) => {
     const end = parseProcurementDate(rec.endDate);
     return end != null && end >= todayIso;
   });
 
   // O TCE-AC repete o processo numa linha por fornecedor (e às vezes a mesma linha
   // várias vezes): sem juntar, as somas contam o mesmo processo N vezes.
-  const records = mergeDuplicateProcurementRows(rawRecords);
+  // E alguns valores mil vezes maiores, corrigidos quando o empenho comprova o erro.
+  const records = applyCorrections(mergeDuplicateProcurementRows(rawRecords), corrections);
 
   return ok(
     wire({

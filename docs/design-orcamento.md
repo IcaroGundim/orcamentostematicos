@@ -1059,6 +1059,15 @@ testes em `procurement.test.ts`; o componente só filtra e desenha (10.7). A vig
   `ADJUDICATION_OUTLIER_FACTOR` (3) × o estimado: o portal traz erros de digitação
   (em 2026, R$ 18,9 bi adjudicados sobre R$ 19 mi estimados). A quantidade excluída
   aparece na dica da célula.
+- **Valor publicado mil vezes maior** (`src/lib/procurement-corrections.ts`, decisão do dono do
+  produto em 2026-12-23): as somas, os rankings e o assistente usam o valor certo; a linha, o CSV e
+  o assistente mostram também o publicado e o empenho que prova o erro. Só corrige com as quatro
+  provas juntas: adjudicado acima de 3 × o estimado; contrato do mesmo órgão com o mesmo valor;
+  empenho do órgão para o mesmo fornecedor com o valor exato ÷ 1.000; corrigido perto do estimado
+  (até 3 × para cima ou para baixo). O empenho sozinho não basta: em 2024–2025, três contratos têm
+  empenho parcial que por acaso é o milésimo. Nada é fixo no código, então a correção some se o
+  portal corrigir. Hoje vale só para a piscina do 5º BBM (Licitação 016/2025 e Contrato 033/2025,
+  CBMAC): R$ 731.744.210,00 publicados, R$ 731.744,21 empenhados. A tabela do banco guarda o publicado.
 - **Contratos vigentes**: fim da vigência ≥ hoje; **vencem em 90 dias**
   (`CONTRACT_EXPIRY_WINDOW_DAYS`): fim entre hoje e hoje + 90.
 - **Contratação direta**: (dispensas + inexigibilidades) ÷ (licitações + adesões +

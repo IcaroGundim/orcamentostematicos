@@ -821,6 +821,11 @@ export interface ProcurementRecordDto {
   status: string | null;
   estimatedValue: number;
   adjudicatedValue: number;
+  /**
+   * Presente quando o valor do portal foi corrigido (`procurement-corrections.ts`): o
+   * adjudicado, na licitação, ou o valor, no contrato. Guarda o publicado e o empenho que prova.
+   */
+  correction?: { published: number; noteYear: number; noteNumber: string };
   startDate: string | null;
   endDate: string | null;
   detailUrl: string | null;
@@ -901,6 +906,7 @@ export const PROCUREMENT_WIRE_COLUMNS = [
   'status',
   'estimatedValue',
   'adjudicatedValue',
+  'correction',
   'startDate',
   'endDate',
 ] as const satisfies readonly (keyof ProcurementRecordDto)[];
@@ -939,6 +945,7 @@ export function decodeProcurementRecords(wire: ProcurementWireRecords): Procurem
     const externalId = get(row, 'externalId') as string | null;
     const number = (get(row, 'number') as string | null) ?? 'S/N';
     const suppliers = get(row, 'suppliers') as string[] | null;
+    const correction = get(row, 'correction') as ProcurementRecordDto['correction'] | null;
     return {
       id: `${type}|${year}|${externalId ?? number}|${position}`,
       year,
@@ -957,6 +964,7 @@ export function decodeProcurementRecords(wire: ProcurementWireRecords): Procurem
       status: get(row, 'status') as string | null,
       estimatedValue: Number(get(row, 'estimatedValue') ?? 0),
       adjudicatedValue: Number(get(row, 'adjudicatedValue') ?? 0),
+      ...(correction ? { correction } : {}),
       startDate: get(row, 'startDate') as string | null,
       endDate: get(row, 'endDate') as string | null,
       detailUrl: tceDetailUrl(type, year, externalId),

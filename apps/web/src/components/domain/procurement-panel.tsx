@@ -59,6 +59,7 @@ import { readableName } from '@/lib/readable-name';
 import { cn } from '@/lib/utils';
 import type { BudgetAction, Organization } from '@/types/domain';
 import { MicroLabel, Ring, VizBlock, VizEmpty, useChartTooltip } from './execution-visuals';
+import { PublishedValueNote } from './published-value-note';
 import { YearSelector } from './revenue-panel';
 
 const ALL = 'ALL';
@@ -190,6 +191,7 @@ function exportCsv(rows: ProcurementRecordDto[], year: number, todayIso: string)
     'Status',
     'Valor_Estimado_ou_Contrato',
     'Valor_Adjudicado',
+    'Valor_publicado_se_corrigido',
     'Data_Inicio',
     'Data_Fim',
     'Link_TCE',
@@ -217,6 +219,7 @@ function exportCsv(rows: ProcurementRecordDto[], year: number, todayIso: string)
         r.status ?? '',
         r.estimatedValue.toFixed(2).replace('.', ','),
         r.adjudicatedValue.toFixed(2).replace('.', ','),
+        r.correction ? r.correction.published.toFixed(2).replace('.', ',') : '',
         r.startDate ?? '',
         r.endDate ?? '',
         r.detailUrl ?? '',
@@ -2042,6 +2045,7 @@ function ExpiringList({
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">
                     {r.estimatedValue > 0 ? formatMoney(r.estimatedValue) : '—'}
+                    <PublishedValueNote record={r} className="ml-auto max-w-52" />
                   </td>
                 </tr>
               );
@@ -2149,6 +2153,7 @@ function RecordRow({
         {rec.adjudicatedValue > 0 ? (
           <div className="text-[11px] text-[#4a504b]">Adj.: {compactMoney(rec.adjudicatedValue)}</div>
         ) : null}
+        <PublishedValueNote record={rec} className="ml-auto max-w-52" />
       </td>
       <td className="whitespace-nowrap px-3 py-2.5 text-right">
         {rec.detailUrl ? (

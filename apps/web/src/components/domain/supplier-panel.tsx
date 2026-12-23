@@ -38,6 +38,7 @@ import { readableName } from '@/lib/readable-name';
 import { cn } from '@/lib/utils';
 import { HorizontalBarList, MicroLabel, VizBlock, VizEmpty, useChartTooltip, type RankItem } from './execution-visuals';
 import { KpiCell } from './procurement-panel';
+import { PublishedValueNote } from './published-value-note';
 
 const SORT_OPTIONS: { value: SupplierSort; label: string }[] = [
   { value: 'contractValue', label: 'Valor contratado' },
@@ -262,6 +263,7 @@ function exportSupplierCsv(detail: SupplierDetailDto, todayIso: string) {
     'Situacao',
     'Valor_do_processo',
     'Parcela_do_fornecedor',
+    'Valor_publicado_se_corrigido',
     'Chave_TCE',
     'Link_TCE',
   ];
@@ -283,6 +285,7 @@ function exportSupplierCsv(detail: SupplierDetailDto, todayIso: string) {
         situation ? PROCUREMENT_SITUATION_LABELS[situation] : '',
         rec.estimatedValue.toFixed(2).replace('.', ','),
         rec.supplierShare.toFixed(2).replace('.', ','),
+        rec.correction ? rec.correction.published.toFixed(2).replace('.', ',') : '',
         rec.externalId ?? '',
         rec.detailUrl ?? '',
       ]
@@ -550,6 +553,7 @@ export function SupplierDetail({ supplierKey, todayIso }: { supplierKey: string;
                   >
                     {formatMoney(rec.supplierShare)}
                     {shared ? <div className="text-[12px] text-[#80857f]">de {formatMoney(rec.estimatedValue)}</div> : null}
+                    <PublishedValueNote record={rec} className="ml-auto max-w-52" />
                   </td>
                   <td className="px-3 py-2 text-right">
                     {rec.detailUrl ? (

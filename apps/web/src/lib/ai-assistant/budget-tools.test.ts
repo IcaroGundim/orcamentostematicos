@@ -16,6 +16,8 @@ const db = vi.hoisted(() => {
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    // Correções de valor do TCE-AC: nenhuma.
+    $queryRaw: async () => [],
     budgetImport: db.model({
       findUnique: async ({ where }: { where: { year: number } }) =>
         where.year === 2025 || where.year === 2026

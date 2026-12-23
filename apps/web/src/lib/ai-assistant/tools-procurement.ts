@@ -102,6 +102,12 @@ export function presentProcurement(record: ProcurementRecordDto, names: Organiza
     suppliers: procurementSuppliersOf(record).slice(0, 6),
     value: round2(record.estimatedValue),
     ...(record.type === 'LICITACAO' ? { adjudicatedValue: round2(record.adjudicatedValue) } : {}),
+    ...(record.correction && {
+      correction: {
+        publishedValue: round2(record.correction.published),
+        reason: `O TCE-AC publica mil vezes o valor do empenho ${record.correction.noteNumber}/${record.correction.noteYear}; aqui vale o do empenho.`,
+      },
+    }),
     start: cachedProcurementStart(record, todayIso),
     end: parseProcurementDate(record.endDate),
     url: tceDetailUrl(record.type, record.year, record.externalId),
@@ -288,7 +294,7 @@ export async function searchProcurements(source: AssistantDataSource, args: Args
       collectedAt: collectedAt?.slice(0, 10) ?? null,
       applied,
       ...warningsField(warnings),
-      note: 'Valores como publicados no TCE-AC, que tem erros de digitação: desconfie de valor muito fora da curva. Tipos diferentes não se somam.',
+      note: 'Valores como publicados no TCE-AC, que tem erros de digitação: desconfie de valor muito fora da curva. Registro com `correction` já está corrigido, e as somas usam o valor certo: cite o publicado. Tipos diferentes não se somam.',
       totalMatched: records.length,
       ...(!approximate && {
         totals: {

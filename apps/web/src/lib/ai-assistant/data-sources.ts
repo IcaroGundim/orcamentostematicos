@@ -22,6 +22,8 @@ import {
   type ProcurementType,
 } from '@/lib/procurement';
 import { SUPPLIER_SOURCE_TYPES, type SupplierScope } from '@/lib/procurement-suppliers';
+import { applyCorrections, correctionsStamp } from '@/lib/procurement-corrections';
+import { loadProcurementCorrections } from '@/lib/procurement-corrections-store';
 import { loadSupplierData } from '@/lib/procurement-store';
 import { summarizeRevenue, type RevenueDto } from '@/lib/revenue';
 import { getCurrentYear, listActions, loadExercises } from '@/lib/store';
@@ -117,12 +119,15 @@ const isSupplierType = (type: ProcurementType) => SUPPLIER_SOURCE_TYPES.includes
 
 async function readOtherProcurements(): Promise<ProcurementRecordDto[]> {
   const where = { type: { notIn: [...SUPPLIER_SOURCE_TYPES] } };
-  const agg = await prisma.procurementRecord.aggregate({
-    where,
-    _max: { collectedAt: true },
-    _count: { _all: true },
-  });
-  const stamp = `${agg._max.collectedAt?.toISOString() ?? ''}|${agg._count._all}`;
+  const [agg, corrections] = await Promise.all([
+    prisma.procurementRecord.aggregate({
+      where,
+      _max: { collectedAt: true },
+      _count: { _all: true },
+    }),
+    loadProcurementCorrections(),
+  ]);
+  const stamp = `${agg._max.collectedAt?.toISOString() ?? ''}|${agg._count._all}|${correctionsStamp(corrections)}`;
   if (otherProcurementCache?.stamp === stamp) return otherProcurementCache.data;
   const entry = {
     stamp,
@@ -130,7 +135,7 @@ async function readOtherProcurements(): Promise<ProcurementRecordDto[]> {
       prisma.procurementRecord
         .findMany({ where, omit: { collectedAt: true }, orderBy: [{ year: 'asc' }, { type: 'asc' }, { number: 'asc' }] })
         // O portal repete o processo numa linha por fornecedor: juntar antes de somar.
-        .then((rows) => mergeDuplicateProcurementRows(rows as ProcurementRecordDto[])),
+        .then((rows) => applyCorrections(mergeDuplicateProcurementRows(rows as ProcurementRecordDto[]), corrections)),
       () => {
         if (otherProcurementCache?.stamp === stamp) otherProcurementCache = null;
       },
