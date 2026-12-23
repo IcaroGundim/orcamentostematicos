@@ -1,4 +1,5 @@
 import { api } from '@/lib/api';
+import { exerciseQuery } from '@/lib/use-exercise';
 import type { BudgetAction, Summary, ThematicAssignment, ThemeBudget } from '@/types/domain';
 
 export function patchActionAssignments(
@@ -91,10 +92,18 @@ export function incrementSummaryAssignments(summary: Summary | null, count: numb
   return { ...summary, assignments: summary.assignments + count };
 }
 
-export async function fetchCurationSnapshot() {
+/**
+ * `year` é obrigatório de propósito: sem ele o servidor devolve o exercício
+ * corrente, e um refetch sem ano numa tela de outro exercício troca os dados
+ * exibidos sem que `isSnapshotSafe` perceba (as duas listas continuam não vazias).
+ * Quem só opera o exercício corrente (secretaria) passa `null`; a SEPLAN passa o
+ * `requestedYear` da URL, o mesmo que governa a carga em `load()`.
+ */
+export async function fetchCurationSnapshot(year: number | null) {
+  const q = exerciseQuery(year);
   const [actions, summary] = await Promise.all([
-    api<BudgetAction[]>('/budget-actions'),
-    api<Summary>('/reports/summary'),
+    api<BudgetAction[]>(`/budget-actions${q}`),
+    api<Summary>(`/reports/summary${q}`),
   ]);
   return { actions, summary };
 }
@@ -120,13 +129,15 @@ export function isSnapshotSafe(current: BudgetAction[], fresh: BudgetAction[]): 
  * novo não for uma regressão (ver `isSnapshotSafe`). Retorna `true` se aplicou,
  * `false` se preservou o estado otimista. `current` deve ser o array JÁ com a
  * atualização otimista aplicada, para a comparação refletir o que o usuário vê.
+ * `year` é o exercício em tela (ver `fetchCurationSnapshot`).
  */
 export async function reconcileCurationSnapshot(
   current: BudgetAction[],
   setActions: (actions: BudgetAction[]) => void,
   setSummary: (summary: Summary) => void,
+  year: number | null,
 ): Promise<boolean> {
-  const fresh = await fetchCurationSnapshot();
+  const fresh = await fetchCurationSnapshot(year);
   if (!isSnapshotSafe(current, fresh.actions)) return false;
   setActions(fresh.actions);
   setSummary(fresh.summary);
@@ -136,8 +147,9 @@ export async function reconcileCurationSnapshot(
 export async function syncCurationSnapshot(
   setActions: (actions: BudgetAction[]) => void,
   setSummary: (summary: Summary) => void,
+  year: number | null,
 ) {
-  const snapshot = await fetchCurationSnapshot();
+  const snapshot = await fetchCurationSnapshot(year);
   setActions(snapshot.actions);
   setSummary(snapshot.summary);
   return snapshot;

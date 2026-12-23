@@ -414,7 +414,7 @@ export default function SecretariaPage() {
         // para que apareça imediatamente na aba Validações. As duas leituras são
         // independentes, então correm juntas: a aba não espera o download das ações.
         const [, freshValidations] = await Promise.all([
-          reconcileCurationSnapshot(optimistic, setActions, setSummary),
+          reconcileCurationSnapshot(optimistic, setActions, setSummary, null),
           api<ValidationItem[]>('/validations/my'),
         ]);
         setValidations(freshValidations);
@@ -454,7 +454,7 @@ export default function SecretariaPage() {
       try {
         // A classificação alterada reflete na aba Validações.
         const [, freshValidations] = await Promise.all([
-          reconcileCurationSnapshot(optimistic, setActions, setSummary),
+          reconcileCurationSnapshot(optimistic, setActions, setSummary, null),
           api<ValidationItem[]>('/validations/my'),
         ]);
         setValidations(freshValidations);
@@ -520,7 +520,7 @@ export default function SecretariaPage() {
       }
 
       try {
-        await reconcileCurationSnapshot(optimistic, setActions, setSummary);
+        await reconcileCurationSnapshot(optimistic, setActions, setSummary, null);
       } catch {
         /* mantém estado otimista */
       }

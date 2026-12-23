@@ -875,7 +875,7 @@ function SeplanPageContent() {
       setActions(optimistic);
       setSummary((current) => incrementSummaryAssignments(current, 1));
       try {
-        await reconcileCurationSnapshot(optimistic, setActions, setSummary);
+        await reconcileCurationSnapshot(optimistic, setActions, setSummary, requestedYear);
       } catch {
         /* mantém estado otimista */
       }
@@ -909,7 +909,7 @@ function SeplanPageContent() {
       const optimistic = appendActionAssignment(actions, selectedActionId, updated);
       setActions(optimistic);
       try {
-        await reconcileCurationSnapshot(optimistic, setActions, setSummary);
+        await reconcileCurationSnapshot(optimistic, setActions, setSummary, requestedYear);
       } catch {
         /* mantém estado otimista */
       }
@@ -972,7 +972,7 @@ function SeplanPageContent() {
       }
 
       try {
-        await reconcileCurationSnapshot(optimistic, setActions, setSummary);
+        await reconcileCurationSnapshot(optimistic, setActions, setSummary, requestedYear);
       } catch {
         /* mantém estado otimista */
       }
@@ -1046,7 +1046,7 @@ function SeplanPageContent() {
       }
 
       try {
-        await reconcileCurationSnapshot(optimistic, setActions, setSummary);
+        await reconcileCurationSnapshot(optimistic, setActions, setSummary, requestedYear);
       } catch {
         /* mantém estado otimista */
       }
