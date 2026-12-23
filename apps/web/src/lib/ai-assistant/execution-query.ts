@@ -74,7 +74,7 @@ export function unitsOf(actions: readonly BudgetAction[]): NamedEntity[] {
   return [...map.values()];
 }
 
-function requireUnit(query: string, units: readonly NamedEntity[]): NamedEntity {
+export function requireUnit(query: string, units: readonly NamedEntity[]): NamedEntity {
   const parts = query.trim().match(/^(?:(\d+)\s*[/|]\s*)?(\d+)$/);
   if (!parts) return requireEntity('unidade', query, units);
   const unitCode = parts[2]!.padStart(3, '0');
@@ -175,7 +175,7 @@ export class FilterError extends Error {
 }
 
 /** "Fonte 100" é como a equipe chama os recursos do Tesouro não vinculados. */
-const SOURCE_ALIASES: Record<string, string> = { '100': '15000100' };
+export const SOURCE_ALIASES: Record<string, string> = { '100': '15000100' };
 
 export function requireEntity(kind: string, query: string, entities: readonly NamedEntity[]): NamedEntity {
   const match = resolveEntity(query, entities);
@@ -193,7 +193,7 @@ export function requireEntity(kind: string, query: string, entities: readonly Na
 }
 
 /** Códigos que casam com o texto; vários são aceitos ("FUNDEB" cobre mais de uma fonte). */
-function matchCodes(kind: string, query: string, entities: readonly NamedEntity[], alias: Record<string, string> = {}) {
+export function matchCodes(kind: string, query: string, entities: readonly NamedEntity[], alias: Record<string, string> = {}) {
   const digits = query.trim().match(/^[\d.\s]+/)?.[0].replace(/\D/g, '') ?? '';
   let matches: NamedEntity[];
   if (digits) {

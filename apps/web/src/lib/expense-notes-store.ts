@@ -137,27 +137,35 @@ const MAX_TERMS = 6;
 const and = (conditions: Prisma.Sql[]) =>
   conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
 
-/** Cada termo tem de aparecer no número, no credor, no CNPJ ou no histórico. */
+/**
+ * Cada termo tem de aparecer no número, no credor, no CNPJ ou no histórico. "|" separa
+ * alternativas: basta uma delas inteira.
+ */
 function searchConditions(search: string, extra: Prisma.Sql): Prisma.Sql[] {
   const haystack = Prisma.sql`translate(upper(concat_ws(' ', n.number, n."creditorName", n."creditorDocument", n.history, ${extra})), ${ACCENTED}, ${PLAIN})`;
-  return normalizeNoteText(search)
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, MAX_TERMS)
-    .map((term) => {
-      // CNPJ digitado com pontuação: o banco guarda só os dígitos.
-      const digits = term.replace(/[./-]/g, '');
-      const text = /^\d{8,}$/.test(digits) ? digits : term;
-      return Prisma.sql`${haystack} LIKE ${`%${text.replace(/[\\%_]/g, '\\$&')}%`}`;
-    });
+  const alternatives = search
+    .split('|')
+    .map((part) => normalizeNoteText(part).split(' ').filter(Boolean).slice(0, MAX_TERMS))
+    .filter((terms) => terms.length > 0)
+    .map((terms) =>
+      terms.map((term) => {
+        // CNPJ digitado com pontuação: o banco guarda só os dígitos.
+        const digits = term.replace(/[./-]/g, '');
+        const text = /^\d{8,}$/.test(digits) ? digits : term;
+        return Prisma.sql`${haystack} LIKE ${`%${text.replace(/[\\%_]/g, '\\$&')}%`}`;
+      }),
+    );
+  if (alternatives.length <= 1) return alternatives[0] ?? [];
+  return [Prisma.sql`(${Prisma.join(alternatives.map((terms) => Prisma.sql`(${Prisma.join(terms, ' AND ')})`), ' OR ')})`];
 }
 
 // ── Notas ────────────────────────────────────────────────────────────────────
 
 export interface NoteQuery {
   stage: NoteStage;
-  /** Ano da nota do estágio; `null` = todos (só com um credor escolhido). */
+  /** Ano da nota do estágio; `null` = todos (só com um credor escolhido ou `allYears`). */
   year: number | null;
+  allYears?: boolean;
   /** Ano do empenho, em qualquer estágio. */
   commitmentYear?: number | null;
   month: number | null;
@@ -171,7 +179,27 @@ export interface NoteQuery {
   page: number;
   /** Todas as linhas do recorte, até `NOTES_EXPORT_LIMIT`. */
   all?: boolean;
+  // Daqui para baixo, só o assistente usa.
+  unit?: { organizationCode: string; unitCode: string } | null;
+  sources?: readonly string[] | null;
+  functionCode?: string | null;
+  subfunctionCode?: string | null;
+  /** "aaaa-mm-dd", na data da nota do estágio. */
+  dateFrom?: string | null;
+  dateTo?: string | null;
+  /** Faixa do valor da nota do estágio. */
+  minValue?: number | null;
+  maxValue?: number | null;
+  /** Saldo do empenho: empenhado sem liquidar ou liquidado sem pagar. */
+  balance?: NoteBalance | null;
+  ascending?: boolean;
+  pageSize?: number;
+  /** Sem os cortes por mês e por órgão, que custam uma varredura cada. */
+  skipBreakdowns?: boolean;
 }
+
+export const NOTE_BALANCES = ['a-liquidar', 'a-pagar'] as const;
+export type NoteBalance = (typeof NOTE_BALANCES)[number];
 
 /** Tabela, data, valor e ano de cada estágio. O alias `n` é sempre o empenho. */
 function stageSource(stage: NoteStage) {
@@ -206,6 +234,37 @@ function stageSource(stage: NoteStage) {
 
 const EMPTY_NOTE_TOTALS: NoteListDto['totals'] = { count: 0, value: 0, liquidated: 0, paid: 0, creditors: 0, largest: 0 };
 
+/** Ano que vale e as condições do recorte, com mês e órgão à parte (cada gráfico ignora o seu). */
+function noteScope(query: NoteQuery, years: readonly number[]) {
+  const source = stageSource(query.stage);
+  // Ano não coletado cai no mais recente; sem credor, o ano é obrigatório.
+  const latest = years.at(-1)!;
+  const year = query.year != null && years.includes(query.year) ? query.year : query.creditor || query.allYears ? null : latest;
+
+  const base: Prisma.Sql[] = [];
+  if (year != null) base.push(source.yearIs(year));
+  if (query.commitmentYear) base.push(Prisma.sql`n.year = ${query.commitmentYear}`);
+  if (query.creditor) base.push(Prisma.sql`n."creditorKey" = ${query.creditor}`);
+  if (query.group) base.push(Prisma.sql`n."creditorGroup" = ${query.group}`);
+  if (query.element) base.push(Prisma.sql`substr(n.nature, 5, 2) = ${query.element}`);
+  if (query.unit) base.push(Prisma.sql`n."organizationCode" = ${query.unit.organizationCode} AND n."unitCode" = ${query.unit.unitCode}`);
+  if (query.sources) base.push(query.sources.length > 0 ? Prisma.sql`n.source IN (${Prisma.join([...query.sources])})` : Prisma.sql`false`);
+  if (query.functionCode) base.push(Prisma.sql`n."functionCode" = ${query.functionCode}`);
+  if (query.subfunctionCode) base.push(Prisma.sql`n."subfunctionCode" = ${query.subfunctionCode}`);
+  if (query.dateFrom) base.push(Prisma.sql`${source.date} >= ${query.dateFrom}`);
+  if (query.dateTo) base.push(Prisma.sql`${source.date} <= ${query.dateTo}`);
+  if (query.minValue != null) base.push(Prisma.sql`${source.value} >= ${query.minValue}`);
+  if (query.maxValue != null) base.push(Prisma.sql`${source.value} <= ${query.maxValue}`);
+  if (query.balance === 'a-liquidar') base.push(Prisma.sql`n.committed - n.liquidated > 0.005`);
+  if (query.balance === 'a-pagar') base.push(Prisma.sql`n.liquidated - n.paid > 0.005`);
+  base.push(...searchConditions(query.search, source.extraSearch));
+  const byMonth = query.month != null ? [Prisma.sql`substr(${source.date}, 6, 2) = ${String(query.month).padStart(2, '0')}`] : [];
+  const byOrg = query.organization ? [Prisma.sql`n."organizationCode" = ${query.organization}`] : [];
+  const full = and([...base, ...byMonth, ...byOrg]);
+  // A chave sai do próprio SQL: filtro novo nunca fica de fora dela.
+  return { source, year, base, byMonth, byOrg, full, key: JSON.stringify([query.stage, full.sql, full.values]) };
+}
+
 export async function loadNotes(query: NoteQuery): Promise<NoteListDto> {
   const collection = await readCollection();
   if (!collection) {
@@ -227,24 +286,9 @@ export async function loadNotes(query: NoteQuery): Promise<NoteListDto> {
     };
   }
   const { stamp, years } = collection;
-  // Ano não coletado cai no mais recente; sem credor, o ano é obrigatório.
-  const latest = years.at(-1)!;
-  const year = query.year != null && years.includes(query.year) ? query.year : query.creditor ? null : latest;
-  const source = stageSource(query.stage);
-
-  const base: Prisma.Sql[] = [];
-  if (year != null) base.push(source.yearIs(year));
-  if (query.commitmentYear) base.push(Prisma.sql`n.year = ${query.commitmentYear}`);
-  if (query.creditor) base.push(Prisma.sql`n."creditorKey" = ${query.creditor}`);
-  if (query.group) base.push(Prisma.sql`n."creditorGroup" = ${query.group}`);
-  if (query.element) base.push(Prisma.sql`substr(n.nature, 5, 2) = ${query.element}`);
-  base.push(...searchConditions(query.search, source.extraSearch));
-  const byMonth = query.month != null ? [Prisma.sql`substr(${source.date}, 6, 2) = ${String(query.month).padStart(2, '0')}`] : [];
-  const byOrg = query.organization ? [Prisma.sql`n."organizationCode" = ${query.organization}`] : [];
-  const full = and([...base, ...byMonth, ...byOrg]);
-
-  const scopeKey = JSON.stringify([query.stage, year, query.commitmentYear ?? null, query.month, query.organization, query.group, query.creditor, query.element, query.search]);
-  const summary = cached(stamp, `notes:${scopeKey}`, async () => {
+  const { source, year, base, byMonth, byOrg, full, key: scopeKey } = noteScope(query, years);
+  const breakdowns = !query.skipBreakdowns;
+  const summary = cached(stamp, `notes:${breakdowns}:${scopeKey}`, async () => {
     const [totals, months, organizations] = await Promise.all([
       prisma.$queryRaw<NoteListDto['totals'][]>`
         SELECT count(*)::int AS count, coalesce(sum(${source.value}), 0)::float8 AS value,
@@ -252,10 +296,10 @@ export async function loadNotes(query: NoteQuery): Promise<NoteListDto> {
                count(DISTINCT n."creditorKey")::int AS creditors, coalesce(max(${source.value}), 0)::float8 AS largest
         FROM ${source.from} ${full}`,
       // Cada gráfico ignora o próprio filtro: é a comparação que o clique refina.
-      prisma.$queryRaw<{ month: number; count: number; value: number }[]>`
+      !breakdowns ? [] : prisma.$queryRaw<{ month: number; count: number; value: number }[]>`
         SELECT substr(${source.date}, 6, 2)::int AS month, count(*)::int AS count, sum(${source.value})::float8 AS value
         FROM ${source.from} ${and([...base, ...byOrg])} GROUP BY 1 ORDER BY 1`,
-      prisma.$queryRaw<{ code: string; count: number; value: number }[]>`
+      !breakdowns ? [] : prisma.$queryRaw<{ code: string; count: number; value: number }[]>`
         SELECT n."organizationCode" AS code, count(*)::int AS count, sum(${source.value})::float8 AS value
         FROM ${source.from} ${and([...base, ...byMonth])} GROUP BY 1 ORDER BY 3 DESC, 1`,
     ]);
@@ -264,19 +308,20 @@ export async function loadNotes(query: NoteQuery): Promise<NoteListDto> {
 
   const names = readOrganizationNames(stamp, year);
   const { totals, months, organizations } = await summary;
-  const pageSize = query.all ? NOTES_EXPORT_LIMIT : NOTES_PAGE_SIZE;
+  const pageSize = query.all ? NOTES_EXPORT_LIMIT : (query.pageSize ?? NOTES_PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil(totals.count / pageSize));
   const page = Math.min(Math.max(1, Math.trunc(query.page) || 1), pageCount);
+  const direction = query.ascending ? Prisma.sql`ASC` : Prisma.sql`DESC`;
   const order =
     query.sort === 'valor'
-      ? Prisma.sql`${source.value} DESC, ${source.key}`
-      : Prisma.sql`${source.date} DESC, ${source.key} DESC`;
+      ? Prisma.sql`${source.value} ${direction}, ${source.key}`
+      : Prisma.sql`${source.date} ${direction}, ${source.key} ${direction}`;
   const [rows, organizationNames, coverage] = await Promise.all([
     prisma.$queryRaw<(NoteListRow & { unitCode: string })[]>`
       SELECT ${source.key} AS key, n.id AS "noteId", ${source.number} AS number, ${source.date} AS date,
              ${source.value} AS value, n.number AS "noteNumber", n.year AS "noteYear",
              n."organizationCode", n."unitCode", n."unitName", n."creditorKey", n."creditorName", n."creditorDocument", n."creditorClass",
-             ${source.history} AS history, n.committed, n.liquidated, n.paid
+             ${source.history} AS history, n.committed, n.liquidated, n.paid, n.nature, n.source
       FROM ${source.from} ${full} ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
     names,
     query.stage === 'empenho' ? null : readCoverage(stamp, query.stage, year, query.creditor, query.commitmentYear ?? null),
@@ -301,6 +346,164 @@ export async function loadNotes(query: NoteQuery): Promise<NoteListDto> {
     pageSize,
     pageCount,
   };
+}
+
+// ── Consultas do assistente ──────────────────────────────────────────────────
+
+/** O que foi coletado em cada ano; vazio sem a tabela. */
+export async function loadNoteCollections() {
+  try {
+    return await prisma.expenseNoteCollection.findMany({ orderBy: { year: 'desc' } });
+  } catch (error) {
+    if (isMissingTable(error)) return [];
+    throw error;
+  }
+}
+
+export interface NotesReference {
+  stamp: string;
+  collectedAt: string | null;
+  years: number[];
+  latestYear: number;
+  organizationNames: Record<string, string>;
+}
+
+/** Anos e órgãos que existem nas notas, para validar filtros antes de consultar; `null` sem coleta. */
+export async function loadNotesReference(): Promise<NotesReference | null> {
+  const collection = await readCollection();
+  if (!collection) return null;
+  return {
+    ...collection,
+    latestYear: collection.years.at(-1)!,
+    organizationNames: await readOrganizationNames(collection.stamp, null),
+  };
+}
+
+export interface CreditorName {
+  key: string;
+  /** Todas as grafias, da de maior empenhado à de menor; vazio nas pessoas físicas. */
+  names: string[];
+  noteCount: number;
+  committed: number;
+  paid: number;
+  firstYear: number;
+  lastYear: number;
+}
+
+/** Todos os credores com todas as grafias, para achar um deles pelo nome ou pelo CNPJ. */
+export function loadCreditorNames(stamp: string): Promise<CreditorName[]> {
+  return cached(stamp, 'creditor-names', async () => {
+    const rows = await prisma.$queryRaw<(Omit<CreditorName, 'names'> & { name: string | null })[]>`
+      SELECT "creditorKey" AS key, "creditorName" AS name, count(*)::int AS "noteCount", sum(committed)::float8 AS committed,
+             sum(paid)::float8 AS paid, min(year) AS "firstYear", max(year) AS "lastYear"
+      FROM "ExpenseNote" GROUP BY 1, 2 ORDER BY 4 DESC, 2`;
+    const map = new Map<string, CreditorName>();
+    for (const { name, ...row } of rows) {
+      const entry = map.get(row.key);
+      if (!entry) {
+        map.set(row.key, { ...row, names: name ? [name] : [] });
+        continue;
+      }
+      if (name) entry.names.push(name);
+      entry.noteCount += row.noteCount;
+      entry.committed += row.committed;
+      entry.paid += row.paid;
+      entry.firstYear = Math.min(entry.firstYear, row.firstYear);
+      entry.lastYear = Math.max(entry.lastYear, row.lastYear);
+    }
+    return [...map.values()].sort((a, b) => b.committed - a.committed);
+  });
+}
+
+/** Unidades e fontes de recurso que aparecem nas notas. */
+export function loadNotesCatalog(stamp: string) {
+  return cached(stamp, 'notes-catalog', async () => {
+    const [units, sources, registered] = await Promise.all([
+      prisma.$queryRaw<{ organizationCode: string; unitCode: string; name: string }[]>`
+        SELECT DISTINCT ON ("organizationCode", "unitCode") "organizationCode", "unitCode", "unitName" AS name
+        FROM (SELECT "organizationCode", "unitCode", "unitName", max(year) AS year FROM "ExpenseNote" GROUP BY 1, 2, 3) t
+        ORDER BY "organizationCode", "unitCode", year DESC`,
+      prisma.$queryRaw<{ code: string; year: number }[]>`
+        SELECT source AS code, max(year) AS year FROM "ExpenseNote" GROUP BY 1 ORDER BY 1`,
+      prisma.exerciseUnit.findMany({ select: { organizationCode: true, code: true, name: true }, orderBy: { year: 'asc' } }),
+    ]);
+    // O portal cola palavras no nome da unidade: vale o do cadastro mais recente.
+    const names = new Map(registered.map((unit) => [`${unit.organizationCode}/${unit.code}`, unit.name]));
+    return {
+      units: units.map((unit) => ({ ...unit, name: names.get(`${unit.organizationCode}/${unit.unitCode}`) ?? unit.name })),
+      sources,
+    };
+  });
+}
+
+const GROUP_COLUMNS = {
+  organization: () => Prisma.sql`n."organizationCode"`,
+  unit: () => Prisma.sql`n."organizationCode" || '/' || n."unitCode"`,
+  creditor: () => Prisma.sql`n."creditorKey"`,
+  creditorGroup: () => Prisma.sql`n."creditorGroup"`,
+  creditorClass: () => Prisma.sql`n."creditorClass"`,
+  element: () => Prisma.sql`substr(n.nature, 5, 2)`,
+  source: () => Prisma.sql`n.source`,
+  function: () => Prisma.sql`n."functionCode"`,
+  subfunction: () => Prisma.sql`n."functionCode" || '/' || n."subfunctionCode"`,
+  reason: () => Prisma.sql`coalesce(n.reason, 'Sem motivo informado')`,
+  commitmentYear: () => Prisma.sql`n.year::text`,
+  year: (date: Prisma.Sql) => Prisma.sql`substr(${date}, 1, 4)`,
+  month: (date: Prisma.Sql) => Prisma.sql`substr(${date}, 1, 7)`,
+} satisfies Record<string, (date: Prisma.Sql) => Prisma.Sql>;
+export type NoteDimension = keyof typeof GROUP_COLUMNS;
+export const NOTE_DIMENSIONS = Object.keys(GROUP_COLUMNS) as NoteDimension[];
+
+export interface NoteGroupRow {
+  key: string;
+  count: number;
+  value: number;
+  /** Dos empenhos; `null` nas liquidações e nos pagamentos. */
+  liquidated: number | null;
+  paid: number | null;
+  creditors: number;
+}
+
+/** Soma das notas do recorte por uma dimensão. Anos e meses em ordem; o resto, do maior ao menor. */
+export async function loadNoteGroups(query: NoteQuery, dimension: NoteDimension): Promise<NoteGroupRow[]> {
+  const collection = await readCollection();
+  if (!collection) return [];
+  const { source, full, key } = noteScope(query, collection.years);
+  const inTime = dimension === 'month' || dimension === 'year' || dimension === 'commitmentYear';
+  return cached(collection.stamp, `note-groups:${dimension}:${key}`, () =>
+    prisma.$queryRaw<NoteGroupRow[]>`
+      SELECT ${GROUP_COLUMNS[dimension](source.date)} AS key, count(*)::int AS count, sum(${source.value})::float8 AS value,
+             ${source.stageTotals}, count(DISTINCT n."creditorKey")::int AS creditors
+      FROM ${source.from} ${full} GROUP BY 1 ORDER BY ${inTime ? Prisma.sql`1` : Prisma.sql`3 DESC, 1`}`,
+  );
+}
+
+export interface NoteMatch {
+  noteId: string;
+  /** Em qual das três notas o número foi achado. */
+  stage: NoteStage;
+  number: string;
+  date: string;
+  value: number;
+}
+
+/** Notas dos três estágios com este número. Ele se repete de um ano para outro. */
+export async function findNotesByNumber(number: string, year: number | null): Promise<NoteMatch[]> {
+  const collection = await readCollection();
+  if (!collection) return [];
+  const ids = (year != null ? [year] : collection.years).map((item) => `${item}-${number}`);
+  // Ano dito para uma liquidação ou um pagamento pode ser o da nota ou o do empenho.
+  const childYear = year != null ? Prisma.sql`AND (date LIKE ${`${year}-%`} OR "noteId" LIKE ${`${year}-%`})` : Prisma.empty;
+  const [notes, liquidations, payments] = await Promise.all([
+    prisma.$queryRaw<NoteMatch[]>`
+      SELECT id AS "noteId", 'empenho' AS stage, number, "issuedAt" AS date, committed AS value
+      FROM "ExpenseNote" WHERE id IN (${Prisma.join(ids)})`,
+    prisma.$queryRaw<NoteMatch[]>`
+      SELECT "noteId", 'liquidacao' AS stage, number, date, value FROM "ExpenseLiquidation" WHERE number = ${number} ${childYear}`,
+    prisma.$queryRaw<NoteMatch[]>`
+      SELECT "noteId", 'pagamento' AS stage, number, date, value FROM "ExpensePayment" WHERE number = ${number} ${childYear}`,
+  ]);
+  return [...notes, ...liquidations, ...payments].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 /**
@@ -361,6 +564,9 @@ export interface CreditorQuery {
   page: number;
   /** Todos os credores do recorte, até `NOTES_EXPORT_LIMIT`. */
   all?: boolean;
+  /** Só estes credores, já achados pelo nome (assistente). */
+  keys?: ReadonlySet<string> | null;
+  pageSize?: number;
 }
 
 const ELEMENT = Prisma.sql`substr(nature, 5, 2)`;
@@ -462,9 +668,10 @@ export async function loadCreditors(query: CreditorQuery): Promise<CreditorListD
     ),
   ]);
 
-  const pageSize = query.all ? NOTES_EXPORT_LIMIT : CREDITORS_PAGE_SIZE;
+  const pageSize = query.all ? NOTES_EXPORT_LIMIT : (query.pageSize ?? CREDITORS_PAGE_SIZE);
+  const { keys } = query;
   const noTrend = { yearly: years.map(() => 0), current: 0, previous: 0 };
-  const listed = creditors.map((item) => ({ ...item, ...(trends.get(item.key) ?? noTrend) }));
+  const listed = (keys ? creditors.filter((item) => keys.has(item.key)) : creditors).map((item) => ({ ...item, ...(trends.get(item.key) ?? noTrend) }));
   const result = queryCreditors(listed, { ...query, pageSize });
   return {
     ready: true,

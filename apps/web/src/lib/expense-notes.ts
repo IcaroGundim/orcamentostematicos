@@ -644,6 +644,8 @@ export interface NoteListRow extends NoteTotals {
   creditorDocument: string | null;
   creditorClass: string;
   history: string | null;
+  nature: string;
+  source: string;
 }
 
 export interface NoteCoverage {

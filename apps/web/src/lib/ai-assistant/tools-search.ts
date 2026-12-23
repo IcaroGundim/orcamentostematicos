@@ -19,16 +19,35 @@ import {
 import type { ToolExecutionOutput } from './harness';
 import { prepareSearchText, searchItems, type NamedEntity } from './text-search';
 import { payrollFiles } from './payroll-store';
+import { searchCreditorDomain, searchNotesDomain } from './tools-notes';
 import { searchPayroll } from './tools-payroll';
-import { clip, plural, textArg, yearArg, type Args } from './tool-args';
+import { clip, flagArg, plural, textArg, yearArg, type Args } from './tool-args';
 import { presentProcurement, presentSupplier, procurementSearchText, searchSuppliers } from './tools-procurement';
 import { deliverySearchText } from './tools-thematic';
 
 const day = (date: Date | null | undefined) => date?.toISOString().slice(0, 10) ?? null;
 
-export async function getDataCoverage(source: AssistantDataSource): Promise<ToolExecutionOutput> {
+async function importHistory(source: AssistantDataSource, year: number) {
+  const { revisions, removed } = await source.importHistory(year);
+  return {
+    year,
+    updates: revisions.map(({ createdAt, ...revision }) => ({ date: day(createdAt), ...revision })),
+    // Fora do QDD vigente: não entram em total nenhum, e só aparecem aqui, à parte.
+    markedActionsOutOfCurrentQdd: removed.map((action) => ({
+      organization: organizationAcronym(action.organizationCode, action.organizationName),
+      unit: action.unitName,
+      code: action.projectActivity,
+      name: action.application,
+      themes: action.assignments.map((assignment) => assignment.theme),
+      since: day(action.inactiveAt),
+    })),
+  };
+}
+
+export async function getDataCoverage(source: AssistantDataSource, args: Args): Promise<ToolExecutionOutput> {
   const detailedPayroll = await payrollFiles();
-  const { exercises, currentYear, imports, revenue, payroll, procurement, deliveries } = await source.coverage();
+  const { exercises, currentYear, imports, revenue, payroll, procurement, cycles, notes } = await source.coverage();
+  const historyYear = flagArg(args, 'history') ? (yearArg(args) ?? (await source.defaultYear())) : null;
   const importByYear = new Map(imports.map((item) => [item.year, item]));
   return {
     data: {
@@ -52,7 +71,8 @@ export async function getDataCoverage(source: AssistantDataSource): Promise<Tool
       },
       deliveries: {
         content: 'Entregas das secretarias nas ações temáticas.',
-        years: deliveries.map((item) => item.year),
+        years: [...new Set(cycles.map((item) => item.year))],
+        cycles: cycles.map((item) => ({ ...item, openedAt: day(item.openedAt), closedAt: day(item.closedAt) })),
       },
       revenue: {
         content: 'Arrecadação mensal por categoria.',
@@ -71,14 +91,29 @@ export async function getDataCoverage(source: AssistantDataSource): Promise<Tool
         content: 'Licitações, contratos e fornecedores publicados no TCE-AC.',
         years: procurement.map((item) => ({ year: item.year, collectedAt: day(item._max.collectedAt) })),
       },
+      expenseNotes: {
+        content:
+          'Notas de empenho, liquidação e pagamento do Portal da Transparência, uma a uma, com credor, CNPJ, histórico e classificação. Sem ALEAC, TCE-AC e TJAC.',
+        years: notes.map((item) => ({
+          year: item.year,
+          commitments: item.noteCount,
+          committed: round2(item.committed),
+          liquidated: round2(item.liquidated),
+          paid: round2(item.paid),
+          collectedAt: day(item.collectedAt),
+        })),
+      },
+      ...(historyYear != null ? { importHistory: await importHistory(source, historyYear) } : {}),
       notAvailable: [
-        'Pagamentos por fornecedor e CNPJ',
-        'Execução da despesa mês a mês (cada QDD é uma posição única)',
+        'Nome, CPF e histórico das notas de pessoas físicas',
+        'Dotação e créditos mês a mês (cada QDD é uma posição única); empenho, liquidação e pagamento por mês estão nas notas',
+        'Ligação direta da nota com a ação do QDD: em comum, só órgão, unidade, função, subfunção, natureza e fonte',
         'Receita por órgão ou fonte',
+        'Contas de usuários, senhas e registros de acesso do sistema',
         'CPF e dados pessoais de servidores além do que a folha publica',
       ],
     },
-    summary: `${plural(exercises.length, 'exercício', 'exercícios')} no QDD, mais receitas, folha, licitações e entregas`,
+    summary: `${plural(exercises.length, 'exercício', 'exercícios')} no QDD, mais receitas, folha, licitações, notas e entregas`,
   };
 }
 
@@ -213,6 +248,12 @@ const DOMAINS: Record<string, DomainSearch> = {
           };
         }),
     };
+  },
+
+  creditors: (_source, query) => searchCreditorDomain(query),
+
+  async expenseNotes(source, query, year) {
+    return searchNotesDomain(query, year ?? (await source.defaultYear()));
   },
 
   async revenue(_source, query) {

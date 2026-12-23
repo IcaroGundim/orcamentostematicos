@@ -5,6 +5,7 @@
  * bons filtros, e não uma por pergunta. A execução está em `budget-tools.ts`.
  */
 
+import { CREDITOR_GROUPS, CREDITOR_SITUATIONS, CREDITOR_SORTS, NOTE_STAGES } from '@/lib/expense-notes';
 import { PROCUREMENT_SITUATIONS, PROCUREMENT_TYPES } from '@/lib/procurement';
 import { SUPPLIER_SORTS } from '@/lib/procurement-suppliers';
 import { REVENUE_CATEGORIES } from '@/lib/revenue';
@@ -40,8 +41,15 @@ const THEMES = ['OCAD', 'OSG', 'CLIMATICO'] as const;
 const YEAR = integer('Exercício. Omitido: o exercício aberto na tela.');
 const ORGANIZATION = text('Órgão por código, sigla ou nome (ex.: "721", "SESACRE", "educação").');
 const ORDER = choice(['desc', 'asc'], 'Maior primeiro (desc, padrão) ou menor primeiro (asc).');
+const PAGE = integer('Página da lista (padrão 1).');
 const SEARCH_HINT =
   'Todos os termos precisam aparecer; ignora acento e plural. Separe sinônimos com "|" (ex.: "merenda | alimentação escolar").';
+
+const CREDITOR = text('Credor pelo CNPJ (inteiro ou os 8 primeiros dígitos) ou pelo nome. "PF" são as pessoas físicas, juntas.');
+const CREDITOR_GROUP = choice(CREDITOR_GROUPS, 'Tipo de credor. FORNECEDORES = empresas e prestadores; PESSOAL = folha e encargos; TRANSFERENCIAS = municípios e convênios.');
+/** Iguais a `NOTE_DIMENSIONS` e `NOTE_BALANCES`, que moram no servidor (conferido em teste). */
+export const NOTE_GROUPS = ['organization', 'unit', 'creditor', 'creditorGroup', 'creditorClass', 'element', 'source', 'function', 'subfunction', 'reason', 'commitmentYear', 'year', 'month'] as const;
+export const BALANCES = ['a-liquidar', 'a-pagar'] as const;
 
 const EXECUTION_FILTERS: Record<string, JsonSchemaProperty> = {
   year: YEAR,
@@ -61,14 +69,17 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     name: 'get_data_coverage',
     label: 'Dados disponíveis',
     description:
-      'Diz quais bases existem, quais anos cada uma cobre e a data da última atualização: QDD (execução), receitas, folha, licitações e contratos, entregas temáticas. Use quando não souber se um ano ou tema existe, ou se o usuário perguntar o que você consegue consultar.',
-    parameters: { type: 'object', properties: {} },
+      'Diz quais bases existem, quais anos cada uma cobre e a data da última atualização: QDD (execução), receitas, folha, licitações e contratos, notas de empenho, liquidação e pagamento, entregas temáticas e ciclos. Use quando não souber se um ano ou tema existe, ou se o usuário perguntar o que você consegue consultar. Com history, traz as atualizações do QDD de um exercício e as ações marcadas que saíram dele.',
+    parameters: {
+      type: 'object',
+      properties: { history: flag('Histórico de importação do QDD do exercício.'), year: YEAR },
+    },
   },
   {
     name: 'search_all_data',
     label: 'Busca em todas as bases',
     description:
-      'Procura um assunto, nome ou número em todas as bases de uma vez: órgãos e unidades, ações do QDD, fontes, elementos e funções, licitações e contratos, fornecedores, entregas das secretarias, receitas e folha (inclusive pessoas). Devolve quantos resultados há em cada base e os principais. É o melhor começo quando a pergunta não diz em que base está a resposta ("o que temos sobre creches?"). Depois aprofunde com a consulta da base certa; não some valores de bases diferentes.',
+      'Procura um assunto, nome ou número em todas as bases de uma vez: órgãos e unidades, ações do QDD, fontes, elementos e funções, licitações e contratos, fornecedores, credores, notas de empenho, entregas das secretarias, receitas e folha (inclusive pessoas). Devolve quantos resultados há em cada base e os principais. É o melhor começo quando a pergunta não diz em que base está a resposta ("o que temos sobre creches?"). Depois aprofunde com a consulta da base certa; não some valores de bases diferentes.',
     parameters: {
       type: 'object',
       properties: { query: text(`Assunto, nome ou número. ${SEARCH_HINT}`), year: YEAR },
@@ -94,6 +105,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         order: ORDER,
         minBudget: { type: 'number', description: 'Ignora linhas com dotação atualizada menor que este valor em reais (útil em rankings de percentual).' },
         limit: integer('Linhas devolvidas (padrão 15, máximo 60).'),
+        page: PAGE,
       },
     },
   },
@@ -110,6 +122,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         sortBy: choice(EXECUTION_SORTS, 'Ordenação (padrão: updatedBudget).'),
         order: ORDER,
         limit: integer('Ações devolvidas (padrão 12, máximo 40).'),
+        page: PAGE,
       },
     },
   },
@@ -141,6 +154,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         groupBy: choice(['organization', 'action', 'source', 'expenseGroup'], 'Agrupamento (padrão: organization).'),
         focus: choice(['increases', 'reductions', 'net'], 'O que ordenar: acréscimos (padrão), reduções ou saldo.'),
         limit: integer('Linhas devolvidas (padrão 12, máximo 40).'),
+        page: PAGE,
       },
     },
   },
@@ -173,6 +187,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         organization: ORGANIZATION,
         municipality: text('Município do Acre onde houve entrega.'),
         limit: integer('Registros devolvidos (padrão 10, máximo 30).'),
+        page: PAGE,
       },
     },
   },
@@ -225,6 +240,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         sortBy: choice(PAYROLL_SORTS, 'Ordem dos grupos (padrão gross).'),
         order: ORDER,
         limit: integer('Grupos devolvidos (padrão 20, máximo 120).'),
+        page: PAGE,
       },
     },
   },
@@ -243,6 +259,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         situation: choice(SITUATIONS, 'Situação.'),
         contractType: choice(CONTRACT_TYPES, 'Tipo de contrato.'),
         limit: integer('Grupos devolvidos (padrão 60, máximo 120).'),
+        page: PAGE,
       },
     },
   },
@@ -283,6 +300,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         payItem: text('Verba pelo nome.'),
         sortBy: choice(PAYROLL_SORTS, 'Ordem dos grupos (padrão gross).'),
         limit: integer('Grupos devolvidos (padrão 20, máximo 120).'),
+        page: PAGE,
       },
     },
   },
@@ -306,14 +324,15 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         sortBy: choice(['value', 'start', 'end', 'relevance'], 'Ordenação (padrão: value; com expiringInDays, end).'),
         order: ORDER,
         limit: integer('Registros devolvidos (padrão 10, máximo 40).'),
+        page: PAGE,
       },
     },
   },
   {
     name: 'query_suppliers',
-    label: 'Fornecedores',
+    label: 'Fornecedores com contrato',
     description:
-      'Ranking e busca de fornecedores do Estado em todos os anos coletados: contratos, contratos vigentes, outras contratações, principal órgão e concentração nos dez maiores. O portal não publica CNPJ: grafias diferentes da mesma empresa ficam separadas.',
+      'Ranking e busca de fornecedores pelos contratos e contratações do TCE-AC, em todos os anos coletados (o que foi pago está em query_creditors): contratos, contratos vigentes, outras contratações, principal órgão e concentração nos dez maiores. O portal não publica CNPJ: grafias diferentes da mesma empresa ficam separadas.',
     parameters: {
       type: 'object',
       properties: {
@@ -323,6 +342,7 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
         onlyActive: flag('Só quem tem contrato vigente.'),
         sortBy: choice(SUPPLIER_SORTS, 'Ordenação (padrão: contractValue).'),
         limit: integer('Fornecedores devolvidos (padrão 10, máximo 40).'),
+        page: PAGE,
       },
     },
   },
@@ -336,8 +356,108 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
       properties: {
         name: text('Nome do fornecedor, de preferência como em query_suppliers.'),
         limit: integer('Registros devolvidos (padrão 12, máximo 40).'),
+        page: PAGE,
       },
       required: ['name'],
+    },
+  },
+  {
+    name: 'query_creditors',
+    label: 'Credores',
+    description:
+      'Ranking e busca de quem recebeu do Estado, pelas notas de empenho do Portal da Transparência desde 2019: empenhado, liquidado, pago, a pagar, CNPJ, principal órgão e tipo de gasto, e a comparação com o ano anterior. É a base certa para "quem mais recebeu", "quanto falta pagar" e "quanto a empresa X recebeu".',
+    parameters: {
+      type: 'object',
+      properties: {
+        search: text(`Nome ou CNPJ. ${SEARCH_HINT}`),
+        year: integer('Ano do empenho. Omitido: todos.'),
+        organization: ORGANIZATION,
+        creditorGroup: CREDITOR_GROUP,
+        element: EXECUTION_FILTERS.element!,
+        situation: choice(CREDITOR_SITUATIONS, 'novos = primeiro empenho no ano; parados = sem empenho nos dois últimos anos; sem-pagamento = empenhado e nunca pago.'),
+        hidePublicBodies: flag('Tira órgãos e entidades públicas.'),
+        sortBy: choice(CREDITOR_SORTS, 'Ordenação (padrão: paid). payable = a pagar do ano; growth e drop = maior alta e maior queda do empenhado.'),
+        limit: integer('Credores devolvidos (padrão 10, máximo 40).'),
+        page: PAGE,
+      },
+    },
+  },
+  {
+    name: 'get_creditor_profile',
+    label: 'Perfil do credor',
+    description:
+      'Tudo o que o Estado empenhou, liquidou e pagou a um credor: por ano, órgão, tipo de gasto e classe, os CNPJs, as grafias do nome e os contratos do TCE-AC com o mesmo nome.',
+    parameters: {
+      type: 'object',
+      properties: { creditor: CREDITOR, year: integer('Ano do empenho. Omitido: todos.') },
+      required: ['creditor'],
+    },
+  },
+  {
+    name: 'query_expense_notes',
+    label: 'Notas de empenho, liquidação e pagamento',
+    description:
+      'Lista ou soma as notas de despesa do Portal da Transparência desde 2019. stage escolhe o tipo: empenho (padrão; traz também o liquidado e o pago dele), liquidacao ou pagamento (cada nota com data e valor). Com groupBy, soma por mês, órgão, credor, elemento, fonte etc. Use para "o que foi pago em março", "empenhos de combustível da SESACRE", "maiores pagamentos do ano". Para abrir uma nota, passe o id a get_expense_note.',
+    parameters: {
+      type: 'object',
+      properties: {
+        stage: choice(NOTE_STAGES, 'Tipo de nota (padrão: empenho).'),
+        query: text('Trecho do histórico, número da nota, credor ou CNPJ. Todos os termos precisam aparecer; ignora acento, não ignora plural: prefira o singular. Separe sinônimos com "|".'),
+        year: integer('Ano da nota. Omitido: o da tela, ou todos quando houver credor, datas ou commitmentYear.'),
+        allYears: flag('Procura em todos os anos (mais demorado).'),
+        month: integer('Mês da nota (1 a 12).'),
+        dateFrom: text('Data inicial da nota (aaaa-mm-dd).'),
+        dateTo: text('Data final da nota (aaaa-mm-dd).'),
+        commitmentYear: integer('Ano do empenho: com liquidacao ou pagamento, separa restos a pagar.'),
+        creditor: CREDITOR,
+        creditorGroup: CREDITOR_GROUP,
+        organization: ORGANIZATION,
+        unit: EXECUTION_FILTERS.unit!,
+        element: EXECUTION_FILTERS.element!,
+        source: EXECUTION_FILTERS.source!,
+        functionName: EXECUTION_FILTERS.functionName!,
+        subfunction: EXECUTION_FILTERS.subfunction!,
+        balance: choice(BALANCES, 'Só empenhos com saldo a liquidar ou com valor liquidado a pagar.'),
+        minValue: { type: 'number', description: 'Valor mínimo da nota em reais.' },
+        maxValue: { type: 'number', description: 'Valor máximo da nota em reais.' },
+        groupBy: choice(NOTE_GROUPS, 'Soma por esta dimensão, com as 5 maiores notas à parte. reason = motivo do empenho.'),
+        sortBy: choice(['valor', 'data'], 'Ordem das notas (padrão: valor).'),
+        order: ORDER,
+        limit: integer('Notas (padrão 15, máximo 40) ou grupos (padrão 20, máximo 60) por página.'),
+        page: PAGE,
+      },
+    },
+  },
+  {
+    name: 'get_expense_note',
+    label: 'Nota individual',
+    description:
+      'Abre uma nota pelo número e mostra o caminho inteiro: o empenho (credor, histórico completo, classificação, fonte, valor original, reforço, anulação), cada liquidação e cada pagamento com data e valor. Aceita número de empenho, de liquidação ou de pagamento.',
+    parameters: {
+      type: 'object',
+      properties: {
+        number: text('Número da nota, "número/ano" ou o id de query_expense_notes ("2026-7216070184"). O número se repete entre os anos.'),
+        year: integer('Ano da nota, se souber.'),
+        limit: integer('Liquidações e pagamentos por página (padrão 50, máximo 80).'),
+        page: PAGE,
+      },
+      required: ['number'],
+    },
+  },
+  {
+    name: 'get_government_structure',
+    label: 'Estrutura de governo',
+    description:
+      'Órgãos e unidades orçamentárias de um exercício, com o tipo do órgão, as unidades remanejadas e quem executa cada unidade.',
+    parameters: {
+      type: 'object',
+      properties: {
+        year: YEAR,
+        organization: ORGANIZATION,
+        query: text(`Nome ou código da unidade. ${SEARCH_HINT}`),
+        limit: integer('Unidades devolvidas (padrão 60, máximo 100).'),
+        page: PAGE,
+      },
     },
   },
   {

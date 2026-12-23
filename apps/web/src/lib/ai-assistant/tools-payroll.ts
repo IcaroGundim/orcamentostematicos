@@ -13,7 +13,7 @@ import {
   CONTRACT_TYPES, MOVEMENT_GROUPS, PAYROLL_GROUPS, PAYROLL_SORTS, PAYROLL_TYPES, PENSION_SEGMENTS, POWERS_GROUPS, POWER_CODES, SEGMENTS, SITUATIONS,
 } from './payroll-options';
 import { prepareSearchText, resolveEntity, searchItems } from './text-search';
-import { choiceArg, flagArg, limitArg, numberArg, orderArg, plural, textArg, yearArg, type Args } from './tool-args';
+import { choiceArg, flagArg, limitArg, numberArg, orderArg, paged, plural, textArg, yearArg, type Args } from './tool-args';
 
 const SOURCE = 'Portal da Transparência, base detalhada do projeto folha-acre';
 const isPayItem = (dimension: string) => dimension === 'payItem' || dimension === 'payItemGroup';
@@ -129,10 +129,12 @@ async function summarize(
 
   const monthIndex = dimensions.indexOf('month');
   const rows = sortRows(await sumPayroll(files, rowsSql, where, dimensions, dimensions.some(isPayItem)), args, monthIndex);
+  const { rows: groupsOnPage, ...paging } = paged(args, rows, monthIndex >= 0 ? 60 : 20, 120);
   return {
     totals,
     totalGroups: rows.length,
-    groups: rows.slice(0, limitArg(args, monthIndex >= 0 ? 60 : 20, 120)).map((row) => ({
+    ...paging,
+    groups: groupsOnPage.map((row) => ({
       ...Object.fromEntries(dimensions.map((dimension, i) => [dimension, row.keys[i]])),
       ...(row.kind ? { kind: row.kind === 'D' ? 'desconto' : 'crédito' } : {}),
       ...present(row, byPayItem),
@@ -284,6 +286,7 @@ async function payrollSummary(source: AssistantDataSource, args: Args, detailed:
     : all;
   if (matched.length === 0) throw new FilterError(`Nada com "${search}" na folha de ${snapshot.month}/${snapshot.year}.`);
   const rows = sortRows([...matched], args, -1);
+  const { rows: groupsOnPage, ...paging } = paged(args, rows, 20, 120);
   const show = (row: { people: number; gross: number; deductions: number }) => ({
     bonds: row.people, gross: round2(row.gross), deductions: round2(row.deductions), net: round2(row.gross - row.deductions),
   });
@@ -296,7 +299,8 @@ async function payrollSummary(source: AssistantDataSource, args: Args, detailed:
       statewide: show({ people: snapshot.headcount, gross: snapshot.grossTotal, deductions: snapshot.deductionsTotal }),
       ...(search ? { search, matchedTotals: show({ people: sum('people'), gross: sum('gross'), deductions: sum('deductions') }) } : {}),
       totalGroups: rows.length,
-      groups: rows.slice(0, limitArg(args, 20, 120)).map((row) => ({ name: row.keys.join(' / '), ...show(row) })),
+      ...paging,
+      groups: groupsOnPage.map((row) => ({ name: row.keys.join(' / '), ...show(row) })),
       availableMonths,
     },
     summary: `Folha de ${snapshot.month}/${snapshot.year}: ${plural(rows.length, 'grupo', 'grupos')}`,
@@ -378,6 +382,7 @@ export async function getPayrollMovement(_source: AssistantDataSource, args: Arg
   const show = (item: ReturnType<typeof blank>) => ({ ...item, balance: item.entered - item.left });
   const list = [...groups].map(([name, item]) => ({ [groupBy]: name, ...show(item) }));
   if (groupBy !== 'month') list.sort((a, b) => Number(b.entered) + Number(b.left) - Number(a.entered) - Number(a.left));
+  const { rows: groupsOnPage, ...paging } = paged(args, list, 60, 120);
   return {
     data: {
       source: SOURCE,
@@ -385,7 +390,8 @@ export async function getPayrollMovement(_source: AssistantDataSource, args: Arg
       applied,
       totals: show(totals),
       totalGroups: list.length,
-      groups: list.slice(0, limitArg(args, 60, 120)),
+      ...paging,
+      groups: groupsOnPage,
       notes: [
         'Conta vínculos, comparando a folha de cada mês com a do mês anterior; não são datas de nomeação ou exoneração.',
         'entered e left valem para o recorte: incluem quem mudou de órgão, situação ou contrato. enteredFromOutside e leftPayroll contam só quem não estava ou deixou de estar na folha.',

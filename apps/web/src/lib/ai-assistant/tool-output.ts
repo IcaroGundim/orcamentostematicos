@@ -66,7 +66,7 @@ export function serializeToolOutput(value: unknown, maxChars: number): string {
   const output = JSON.stringify({
     ...(root as { [key: string]: Json }),
     _truncated: {
-      note: 'Listas encurtadas por tamanho; os totais continuam completos. Filtre mais ou reduza o limite para ver o resto.',
+      note: 'Listas encurtadas por tamanho; os totais continuam completos. Filtre mais ou repita com limite menor, a partir da página 1, para ver o resto.',
       lists,
     },
   });

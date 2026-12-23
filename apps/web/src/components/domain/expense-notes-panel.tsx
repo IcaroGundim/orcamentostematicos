@@ -472,12 +472,9 @@ export const ExpenseNotesPanel = memo(function ExpenseNotesPanel({
               ALEAC, do TCE e do TJAC.
             </>
           }
-        >
-          {data.rows.length === 0 ? (
-            <EmptyNotes data={data} filtered={filtered} />
-          ) : (
-            <>
-              <div className="mb-3 flex flex-wrap items-center justify-end gap-3 text-[13px]">
+          action={
+            data.rows.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-3 text-[13px]">
                 {exportError ? <span role="alert">Não foi possível exportar ({exportError}).</span> : null}
                 {totals.count > exported ? (
                   <span className="text-[#4a504b]">A exportação traz só as primeiras {exported.toLocaleString('pt-BR')} notas, na ordem da lista.</span>
@@ -494,14 +491,19 @@ export const ExpenseNotesPanel = memo(function ExpenseNotesPanel({
                   {exporting ? 'Exportando…' : `Exportar CSV (${exported.toLocaleString('pt-BR')})`}
                 </Button>
               </div>
-              <ExpenseNoteTable
-                key={scope}
-                data={data}
-                refreshing={refreshing}
-                onPage={(next) => setPageOf({ scope, page: next })}
-                onOpenCreditor={onOpenCreditor}
-              />
-            </>
+            ) : null
+          }
+        >
+          {data.rows.length === 0 ? (
+            <EmptyNotes data={data} filtered={filtered} />
+          ) : (
+            <ExpenseNoteTable
+              key={scope}
+              data={data}
+              refreshing={refreshing}
+              onPage={(next) => setPageOf({ scope, page: next })}
+              onOpenCreditor={onOpenCreditor}
+            />
           )}
         </VizBlock>
       </section>

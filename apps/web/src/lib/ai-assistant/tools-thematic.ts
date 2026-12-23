@@ -23,7 +23,7 @@ import {
   actionOrganization,
   choiceArg,
   clip,
-  limitArg,
+  paged,
   plural,
   textArg,
   warningsField,
@@ -219,6 +219,7 @@ export async function queryDeliveries(source: AssistantDataSource, args: Args): 
   // Quem tem conteúdo primeiro: rascunho vazio não responde pergunta nenhuma.
   const ordered = [...rows].sort((a, b) => Number(isEmptyDraftValidation(a)) - Number(isEmptyDraftValidation(b)));
 
+  const { rows: records, ...paging } = paged(args, ordered, 10, 30);
   return {
     data: {
       year: data.year,
@@ -231,9 +232,8 @@ export async function queryDeliveries(source: AssistantDataSource, args: Args): 
       approvedDeliveriesByMunicipality: aggregateApprovedDeliveriesByMunicipality(rows).totals.filter(
         (row) => row.deliveries > 0,
       ),
-      records: ordered
-        .slice(0, limitArg(args, 10, 30))
-        .map((row) => presentDelivery(row, actionById.get(row.actionId))),
+      ...paging,
+      records: records.map((row) => presentDelivery(row, actionById.get(row.actionId))),
     },
     summary: `${plural(rows.length, 'registro', 'registros')} de entrega em ${data.year}`,
   };

@@ -14,6 +14,7 @@
 import 'server-only';
 import type { AuthUser } from '@/lib/auth-server';
 import { buildVerifiedDeliveryExecutedMap } from '@/lib/classification-rules';
+import { loadNoteCollections } from '@/lib/expense-notes-store';
 import { prisma } from '@/lib/prisma';
 import {
   mergeDuplicateProcurementRows,
@@ -297,10 +298,36 @@ export function createDataSource(context: { user: AuthUser; defaultYear: number 
       return once('otherProcurements', readOtherProcurements);
     },
 
+    /** Atualizações do QDD de um exercício e as ações marcadas que saíram dele. */
+    async importHistory(year: number) {
+      const [revisions, removed] = await Promise.all([
+        prisma.budgetImportRevision.findMany({
+          where: { year },
+          orderBy: { createdAt: 'desc' },
+          take: 60,
+          select: { createdAt: true, referenceMonth: true, periodType: true, source: true, filename: true, actionCount: true, rowCount: true },
+        }),
+        prisma.budgetAction.findMany({
+          where: { year, presentInCurrentQdd: false },
+          orderBy: [{ organizationCode: 'asc' }, { unitCode: 'asc' }, { projectActivity: 'asc' }],
+          select: {
+            organizationCode: true,
+            organizationName: true,
+            unitName: true,
+            application: true,
+            projectActivity: true,
+            inactiveAt: true,
+            assignments: { select: { theme: true } },
+          },
+        }),
+      ]);
+      return { revisions, removed };
+    },
+
     /** O que existe em cada base, sem carregar as bases. */
     coverage() {
       return once('coverage', async () => {
-        const [{ exercises: list, currentYear }, imports, revenue, payroll, procurement, deliveries] =
+        const [{ exercises: list, currentYear }, imports, revenue, payroll, procurement, cycles, notes] =
           await Promise.all([
             exercises(),
             prisma.budgetImport.findMany({
@@ -319,12 +346,12 @@ export function createDataSource(context: { user: AuthUser; defaultYear: number 
               orderBy: { year: 'desc' },
             }),
             prisma.validationCycle.findMany({
-              distinct: ['year'],
-              orderBy: { year: 'desc' },
-              select: { year: true },
+              orderBy: [{ year: 'desc' }, { theme: 'asc' }],
+              select: { year: true, theme: true, name: true, status: true, openedAt: true, closedAt: true },
             }),
+            loadNoteCollections(),
           ]);
-        return { exercises: list, currentYear, imports, revenue, payroll, procurement, deliveries };
+        return { exercises: list, currentYear, imports, revenue, payroll, procurement, cycles, notes };
       });
     },
   };

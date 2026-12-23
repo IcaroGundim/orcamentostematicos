@@ -1236,6 +1236,13 @@ corrente. Regras puras em `expense-notes.ts`; a soma e a paginação são feitas
   vale o prefixo quando ele leva a uma empresa só. Nome abreviado de outro jeito fica sem
   ligação, e por isso a falta de contrato na tela não prova que ele não exista.
   Valor de contrato **nunca** se soma a valor de nota: são o combinado e o executado.
+- **No assistente** (`src/lib/ai-assistant/tools-notes.ts`): `query_creditors`, `get_creditor_profile`,
+  `query_expense_notes` (lista ou soma dos três estágios, com os filtros da tela e mais unidade, fonte,
+  função, datas, faixa de valor e saldo) e `get_expense_note` (uma nota pelo número de empenho,
+  liquidação ou pagamento). Usam as mesmas funções do `expense-notes-store.ts`. As telas trocam ano ou
+  órgão inexistente pelo recorte padrão; o assistente recebe **erro com as opções**, porque citaria o
+  número errado. O CPF que aparece na razão social do microempreendedor ou no histórico é omitido
+  (`withoutCpf`). A nota não traz a ação do QDD: em comum há só órgão, unidade, função, natureza e fonte.
 
 ## 7. Componentes do módulo
 
@@ -1463,7 +1470,8 @@ escrito no componente, e a geometria mora em `src/lib/chart-geometry.ts`
 - **`VizBlock`** — bloco da grade: faixa de título `bg-marca
   text-marca-contraste` (`text-sm font-semibold`), frase de leitura
   (`text-[13.5px] text-muted-foreground`, com o número principal em negrito) e
-  o gráfico. Sem cartão, sombra nem canto arredondado.
+  o gráfico. Sem cartão, sombra nem canto arredondado. Botão do bloco (exportar) vai
+  em `action`, ao lado da frase: numa linha própria, deixa uma faixa vazia acima da tabela.
 - **`Ring`** — anel de percentual (régua, tabela de ações, folha).
 - **`DonutChart`** — rosca com o total no centro e legenda (`ShareLegend`:
   valor compacto e parcela). Composição com poucos itens.

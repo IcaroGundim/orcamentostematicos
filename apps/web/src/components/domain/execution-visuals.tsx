@@ -253,11 +253,14 @@ export function VizEmpty({ children }: { children: ReactNode }) {
 export function VizBlock({
   title,
   summary,
+  action,
   children,
   className,
 }: {
   title: string;
   summary?: ReactNode;
+  /** Ao lado do resumo, à direita: um botão numa linha só dele deixaria uma faixa vazia. */
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -267,9 +270,17 @@ export function VizBlock({
         {title}
       </h3>
       {summary ? (
-        <p className="mb-4 mt-3 min-h-10 text-[13.5px] leading-normal text-[#4a504b] [&_b]:font-semibold [&_b]:text-[#141714] [&_b]:tabular-nums">
-          {summary}
-        </p>
+        <div className={cn('mt-3', action ? 'mb-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-2' : 'mb-4 min-h-10')}>
+          <p
+            className={cn(
+              'text-[13.5px] leading-normal text-[#4a504b] [&_b]:font-semibold [&_b]:text-[#141714] [&_b]:tabular-nums',
+              action && 'min-w-0 flex-1 basis-64',
+            )}
+          >
+            {summary}
+          </p>
+          {action}
+        </div>
       ) : (
         <div className="h-4" />
       )}

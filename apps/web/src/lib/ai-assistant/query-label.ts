@@ -3,6 +3,7 @@
 import { isPalette, PALETTES } from './chart-colors';
 import { CHART_KIND_LABELS } from './chart-spec';
 import { SEGMENTS } from './payroll-options';
+import { CREDITOR_GROUP_LABELS } from '@/lib/expense-notes';
 import { PROCUREMENT_SITUATION_LABELS, PROCUREMENT_TYPE_META } from '@/lib/procurement';
 import { REVENUE_CATEGORIES } from '@/lib/revenue';
 
@@ -42,6 +43,11 @@ const GROUPS: Record<string, string> = {
   staff: 'por quadro',
   person: 'por pessoa',
   segment: 'por grupo de segurados',
+  creditor: 'por credor',
+  creditorGroup: 'por tipo de credor',
+  creditorClass: 'por classe de credor',
+  reason: 'por motivo',
+  commitmentYear: 'por ano do empenho',
 };
 
 const PAYROLL_SITUATION_LABELS: Record<string, string> = {
@@ -50,6 +56,13 @@ const PAYROLL_SITUATION_LABELS: Record<string, string> = {
   PENSIONISTA: 'pensionistas',
   'EXONERADO/RESCISO': 'desligados no mês',
 };
+
+const CREDITOR_SITUATION_LABELS: Record<string, string> = {
+  novos: 'credores novos',
+  parados: 'credores parados',
+  'sem-pagamento': 'nunca pagos',
+};
+const day = (value: string) => value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
 
 const reais = (value: string) => {
   const amount = Number(value);
@@ -73,6 +86,9 @@ const PARTS: Array<[key: string, describe: (value: string, args: Record<string, 
   ['title', (value) => value],
   ['section', (value) => `seção “${value}”`],
   ['palette', (value) => (isPalette(value) ? `cores ${PALETTES[value].label.toLowerCase()}` : null)],
+  ['stage', lookup({ empenho: 'empenhos', liquidacao: 'liquidações', pagamento: 'pagamentos' })],
+  ['number', (value) => `nota ${value}`],
+  ['creditor', searched],
   ['query', searched],
   ['text', searched],
   ['search', searched],
@@ -85,8 +101,12 @@ const PARTS: Array<[key: string, describe: (value: string, args: Record<string, 
     'year',
     (value, args) => (args.month ? null : args.compareYear ? `${value} contra ${String(args.compareYear)}` : value),
   ],
+  ['allYears', on('todos os anos')],
+  ['dateFrom', (value) => `desde ${day(value)}`],
+  ['dateTo', (value) => `até ${day(value)}`],
+  ['commitmentYear', (value) => `empenhos de ${value}`],
   ['compareYear', (value, args) => (args.year ? null : `contra ${value}`)],
-  ['history', on('série completa')],
+  ['history', on('histórico completo')],
   ['organization', (value) => `órgão ${value}`],
   ['unit', (value) => `unidade ${value}`],
   ['source', (value) => `fonte ${value}`],
@@ -94,13 +114,16 @@ const PARTS: Array<[key: string, describe: (value: string, args: Record<string, 
   ['expenseGroup', (value) => `grupo ${value}`],
   ['functionName', (value) => `função ${value}`],
   ['subfunction', (value) => `subfunção ${value}`],
+  ['creditorGroup', lookup(CREDITOR_GROUP_LABELS)],
+  ['hidePublicBodies', on('sem entes públicos')],
+  ['balance', lookup({ 'a-liquidar': 'com saldo a liquidar', 'a-pagar': 'com valor a pagar' })],
   ['theme', lookup({ OCAD: 'OCAD', OSG: 'OSG', CLIMATICO: 'Climático' })],
   ['amendmentsOnly', on('só emendas')],
   ['status', lookup({ RASCUNHO: 'em rascunho', ENVIADO: 'enviadas', DEVOLVIDO: 'devolvidas', APROVADO: 'aprovadas' })],
   ['municipality', (value) => `em ${value}`],
   [
     'situation',
-    (value) => PROCUREMENT_SITUATION_LABELS[value as keyof typeof PROCUREMENT_SITUATION_LABELS] ?? PAYROLL_SITUATION_LABELS[value] ?? null,
+    (value) => PROCUREMENT_SITUATION_LABELS[value as keyof typeof PROCUREMENT_SITUATION_LABELS] ?? PAYROLL_SITUATION_LABELS[value] ?? CREDITOR_SITUATION_LABELS[value] ?? null,
   ],
   ['branch', (value) => value],
   ['person', searched],
@@ -121,6 +144,7 @@ const PARTS: Array<[key: string, describe: (value: string, args: Record<string, 
   ['groupBy', lookup(GROUPS)],
   ['thenBy', lookup(GROUPS)],
   ['dimension', lookup(GROUPS)],
+  ['page', (value) => (Number(value) > 1 ? `página ${value}` : null)],
 ];
 
 /** "“creches” · 2026 contra 2025 · por órgão"; vazio quando a consulta não tem filtro. */

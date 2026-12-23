@@ -39,6 +39,9 @@ import {
   clip,
   flagArg,
   limitArg,
+  pageArg,
+  paged,
+  pagingField,
   numberArg,
   orderArg,
   organizationLabel,
@@ -288,6 +291,7 @@ export async function searchProcurements(source: AssistantDataSource, args: Args
     });
   }
 
+  const { rows: recordsOnPage, ...paging } = paged(args, sorted, 10, 40);
   return {
     data: {
       today: todayIso,
@@ -311,9 +315,8 @@ export async function searchProcurements(source: AssistantDataSource, args: Args
         totalGroups: groups.length,
         groups: groups.slice(0, 40).map((group) => ({ key: group.key, ...presentStats(group) })),
       }),
-      records: sorted
-        .slice(0, limitArg(args, 10, 40))
-        .map((record) => presentProcurement(record, names, todayIso)),
+      ...paging,
+      records: recordsOnPage.map((record) => presentProcurement(record, names, todayIso)),
     },
     summary: `${plural(records.length, 'registro', 'registros')} do TCE-AC${year ? ` em ${year}` : ''}`,
   };
@@ -322,7 +325,7 @@ export async function searchProcurements(source: AssistantDataSource, args: Args
 // ── Fornecedores ─────────────────────────────────────────────────────────────
 
 const SUPPLIER_NOTE =
-  'O portal não publica CNPJ: grafias diferentes da mesma empresa aparecem separadas. Valor de contrato não é valor pago.';
+  'O portal não publica CNPJ: grafias diferentes da mesma empresa aparecem separadas. Valor de contrato não é valor pago: CNPJ e pagamentos estão em query_creditors e get_creditor_profile.';
 
 export function presentSupplier(supplier: SupplierSummary, names: OrganizationNames) {
   return {
@@ -378,6 +381,7 @@ export async function querySupplierRanking(source: AssistantDataSource, args: Ar
       found.items.slice(0, 15).map(({ name }) => ({ name })),
     );
   }
+  const pageSize = limitArg(args, 10, 40);
   const result = querySuppliers(
     found ? found.items : scoped.suppliers,
     {
@@ -385,8 +389,8 @@ export async function querySupplierRanking(source: AssistantDataSource, args: Ar
       sort: choiceArg(args, 'sortBy', SUPPLIER_SORTS) ?? 'contractValue',
       onlyWithContracts: false,
       onlyActive: flagArg(args, 'onlyActive'),
-      page: 1,
-      pageSize: limitArg(args, 10, 40),
+      page: pageArg(args),
+      pageSize,
     },
     scoped.records,
     source.todayIso,
@@ -408,6 +412,7 @@ export async function querySupplierRanking(source: AssistantDataSource, args: Ar
         otherValue: round2(result.totals.otherValue),
       },
       top10SharePctBeforeSearch: roundOrNull(supplierConcentration(scoped.suppliers)),
+      ...pagingField(pageArg(args, result.pageCount), result.pageCount, pageSize),
       suppliers: result.rows.map((supplier) => presentSupplier(supplier, base.orgNameByCode)),
     },
     summary: plural(result.matched, 'fornecedor', 'fornecedores'),
@@ -440,6 +445,7 @@ export async function getSupplierProfile(source: AssistantDataSource, args: Args
   const supplier = candidates[0]!;
   const records = supplierRecords(allRecords, supplier.key);
   const profile = supplierProfile(records);
+  const { rows: recordsOnPage, ...paging } = paged(args, records, 12, 40);
   return {
     data: {
       today: source.todayIso,
@@ -467,9 +473,8 @@ export async function getSupplierProfile(source: AssistantDataSource, args: Args
         otherValue: round2(row.otherValue),
       })),
       totalRecords: records.length,
-      records: records
-        .slice(0, limitArg(args, 12, 40))
-        .map((record) => presentProcurement(record, names, source.todayIso)),
+      ...paging,
+      records: recordsOnPage.map((record) => presentProcurement(record, names, source.todayIso)),
     },
     summary: `${supplier.name}: ${plural(records.length, 'registro', 'registros')}`,
   };

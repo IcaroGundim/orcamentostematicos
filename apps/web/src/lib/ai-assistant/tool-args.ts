@@ -45,6 +45,29 @@ export function limitArg(args: Args, fallback: number, max: number): number {
   return Math.max(1, Math.min(max, Math.trunc(numberArg(args, 'limit') ?? fallback)));
 }
 
+/** Uma página da lista: sem isto, o que passa do limite ficaria fora do alcance do modelo. */
+export function paged<T>(args: Args, rows: readonly T[], fallback: number, max: number) {
+  const pageSize = limitArg(args, fallback, max);
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const page = pageArg(args, pageCount);
+  return {
+    rows: rows.slice((page - 1) * pageSize, page * pageSize),
+    ...pagingField(page, pageCount, pageSize),
+  };
+}
+
+export function pageArg(args: Args, pageCount?: number): number {
+  const page = Math.max(1, Math.trunc(numberArg(args, 'page') ?? 1));
+  if (pageCount !== undefined && page > pageCount) {
+    throw new FilterError(`A lista termina na página ${pageCount} com este limite.`);
+  }
+  return page;
+}
+
+/** Só aparece quando há mais de uma página. */
+export const pagingField = (page: number, pageCount: number, pageSize: number) =>
+  pageCount > 1 ? { paging: { page, pageCount, pageSize } } : {};
+
 export const orderArg = (args: Args) => choiceArg(args, 'order', ['desc', 'asc'] as const);
 
 export function clip(value: string | null | undefined, max = 280): string | null {

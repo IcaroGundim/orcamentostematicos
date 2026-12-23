@@ -39,6 +39,8 @@ vi.mock('@/lib/prisma', () => ({
     exerciseOrganization: db.model({
       findMany: async () => [{ code: '721', name: 'SECRETARIA DE ESTADO DE SAÚDE - SESACRE', year: 2026 }],
     }),
+    // Nenhuma nota coletada: as consultas delas avisam, e a busca geral segue sem elas.
+    expenseNoteCollection: db.model({ findMany: async () => [] }),
     procurementRecord: db.model({
       aggregate: async () => ({ _max: { collectedAt: new Date('2026-12-10') }, _count: { _all: db.procurements.length } }),
       findMany: async ({ where }: { where: { type: { in?: string[]; notIn?: string[] } } }) =>
@@ -62,7 +64,11 @@ vi.mock('@/lib/store', () => ({
     row.status === 'RASCUNHO' && !row.realizedDescription,
 }));
 
+import { NOTE_BALANCES, NOTE_DIMENSIONS } from '@/lib/expense-notes-store';
 import { BUDGET_ASSISTANT_TOOLS, createBudgetToolExecutor } from './budget-tools';
+import { describeQuery } from './query-label';
+import { BALANCES, NOTE_GROUPS } from './tool-definitions';
+import { parseNoteReference, withoutCpf } from './tools-notes';
 
 function line(expenseAccount: string, source: string, initialBudget: number, updatedBudget: number, liquidated: number) {
   return {
@@ -280,6 +286,59 @@ describe('demais bases', () => {
     // `payrollSnapshot` não existe neste banco de teste: a base aparece como indisponível.
     expect(Object.keys(data.unavailable)).toEqual(['payroll']);
     quiet.mockRestore();
+  });
+});
+
+describe('páginas e notas', () => {
+  it('a segunda página continua a primeira, e passar do fim é avisado', async () => {
+    const whole = await run('search_procurements', { limit: 10 });
+    const first = await run('search_procurements', { limit: 2 });
+    const second = await run('search_procurements', { limit: 2, page: 2 });
+    expect(first.paging).toEqual({ page: 1, pageCount: 2, pageSize: 2 });
+    expect([...first.records, ...second.records]).toEqual(whole.records);
+    expect(whole.paging).toBeUndefined();
+    expect((await run('search_procurements', { limit: 2, page: 3 })).error).toContain('página 2');
+  });
+
+  it('sem coleta, as consultas de notas avisam em vez de responder zero', async () => {
+    for (const [name, args] of [
+      ['query_expense_notes', {}],
+      ['get_expense_note', { number: '1' }],
+      ['query_creditors', {}],
+      ['get_creditor_profile', { creditor: 'ALFA' }],
+    ] as const) {
+      expect((await run(name, args)).error).toContain('ainda não foram coletadas');
+    }
+  });
+
+  it('entende o número da nota nas formas em que ele é escrito', () => {
+    const id = { number: '7216070184', year: 2026 };
+    expect(parseNoteReference('2026-7216070184', null)).toEqual(id);
+    expect(parseNoteReference('2026-7216070184|7216079999', null)).toEqual(id);
+    expect(parseNoteReference('7216070184 / 2026', 2025)).toEqual(id);
+    expect(parseNoteReference('nº 7216070184', 2026)).toEqual(id);
+    expect(parseNoteReference('7216070184', null)).toEqual({ ...id, year: null });
+    expect(parseNoteReference('sem número', null)).toBeNull();
+  });
+
+  it('não manda CPF para a IA, nem confunde com ele outro número', () => {
+    expect(withoutCpf('FULANA DE TAL 52998224725')).toBe('FULANA DE TAL');
+    expect(withoutCpf('PAGAMENTO A 529.982.247-25 REF. MAIO')).toBe('PAGAMENTO A [CPF omitido] REF. MAIO');
+    expect(withoutCpf('PROCESSO 12345678901, NOTA 7216070184, CNPJ 04.090.759/0001-63')).toBe(
+      'PROCESSO 12345678901, NOTA 7216070184, CNPJ 04.090.759/0001-63',
+    );
+  });
+
+  it('as opções anunciadas são as que a consulta aceita', () => {
+    expect([...NOTE_GROUPS].sort()).toEqual([...NOTE_DIMENSIONS].sort());
+    expect([...BALANCES]).toEqual([...NOTE_BALANCES]);
+  });
+
+  it('mostra em português o que cada consulta de nota procura', () => {
+    expect(describeQuery({ stage: 'pagamento', creditor: 'ENERGISA', dateFrom: '2026-03-01', groupBy: 'month', page: 2 })).toBe(
+      'pagamentos · “ENERGISA” · desde 01/03/2026 · por mês · página 2',
+    );
+    expect(describeQuery({ number: '2026-7216070184' })).toBe('nota 2026-7216070184');
   });
 });
 

@@ -36,7 +36,7 @@ import {
   choiceArg,
   clip,
   flagArg,
-  limitArg,
+  paged,
   numberArg,
   orderArg,
   plural,
@@ -167,6 +167,7 @@ export async function queryExecution(source: AssistantDataSource, args: Args): P
   }
 
   if (minBudget !== undefined) rows = rows.filter((row) => row.updatedBudget >= minBudget);
+  const { rows: rowsOnPage, ...paging } = paged(args, sortExecutionRows(rows, sortBy, order), 15, 60);
   const organizationCode = filters.organization && !filters.unit ? actions[0]?.organizationCode : undefined;
 
   return {
@@ -182,15 +183,14 @@ export async function queryExecution(source: AssistantDataSource, args: Args): P
       groupBy: dimension,
       sortedBy: `${sortBy} ${order}`,
       totalRows: rows.length,
-      rows: sortExecutionRows(rows, sortBy, order)
-        .slice(0, limitArg(args, 15, 60))
-        .map((row) => ({
-          key: row.key,
-          label: row.label,
-          count: row.count,
-          ...presentTotals(row),
-          ...(previousByKey ? { previous: previousByKey.get(row.key) ?? null } : {}),
-        })),
+      ...paging,
+      rows: rowsOnPage.map((row) => ({
+        key: row.key,
+        label: row.label,
+        count: row.count,
+        ...presentTotals(row),
+        ...(previousByKey ? { previous: previousByKey.get(row.key) ?? null } : {}),
+      })),
     },
     summary: `${plural(actions.length, 'ação', 'ações')} de ${data.year}${compareYear ? `, contra ${compareYear}` : ''}`,
   };
@@ -206,6 +206,7 @@ export async function searchBudgetActions(source: AssistantDataSource, args: Arg
   // Sugestões ficam na ordem de relevância: por valor, a mais parecida poderia sumir.
   const sorted =
     approximate && !sortBy ? rows : sortExecutionRows(rows, sortBy ?? 'updatedBudget', orderArg(args) ?? 'desc');
+  const { rows: actionsOnPage, ...paging } = paged(args, sorted, 12, 40);
   return {
     data: {
       year: data.year,
@@ -214,7 +215,8 @@ export async function searchBudgetActions(source: AssistantDataSource, args: Arg
       ...warningsField(warnings),
       totalMatched: actions.length,
       ...(approximate ? {} : { matchedTotals: presentTotals(totalsOf(actions)) }),
-      actions: sorted.slice(0, limitArg(args, 12, 40)).map((row) => presentAction(row.action)),
+      ...paging,
+      actions: actionsOnPage.map((row) => presentAction(row.action)),
     },
     summary: `${plural(actions.length, 'ação encontrada', 'ações encontradas')} em ${data.year}`,
   };
@@ -315,6 +317,7 @@ export async function getBudgetCredits(source: AssistantDataSource, args: Args):
     focus === 'increases' ? row.increases : focus === 'reductions' ? -row.reductions : Math.abs(row.netChange);
   const moved = rows.filter((row) => round2(row.increases) !== 0 || round2(row.reductions) !== 0);
   const ranked = moved.filter((row) => score(row) > 0).sort((a, b) => score(b) - score(a));
+  const { rows: rowsOnPage, ...paging } = paged(args, ranked, 12, 40);
   const sum = (pick: (row: BudgetChangeRow) => number) => round2(rows.reduce((total, row) => total + pick(row), 0));
 
   return {
@@ -334,7 +337,8 @@ export async function getBudgetCredits(source: AssistantDataSource, args: Args):
       groupBy,
       focus,
       rowsWithChange: moved.length,
-      rows: ranked.slice(0, limitArg(args, 12, 40)).map((row) => ({
+      ...paging,
+      rows: rowsOnPage.map((row) => ({
         key: row.key,
         label: row.label,
         ...(groupBy === 'action' ? { organization: (row as ActionBudgetChangeRow).organizationAcronym } : {}),

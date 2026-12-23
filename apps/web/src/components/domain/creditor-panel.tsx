@@ -745,7 +745,7 @@ function TrendCell({ row, data }: { row: CreditorRow; data: CreditorListDto }) {
           onPointerLeave={() => setHovered(null)}
           className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
         >
-          <div className="flex h-5 border-b border-[#c3c6bf]">
+          <div className="flex h-5 w-fit border-b border-[#c3c6bf]">
             {row.yearly.map((value, index) => {
               const year = data.years[index]!;
               return (
@@ -1387,6 +1387,14 @@ export const CreditorPanel = memo(function CreditorPanel({
               do TJAC.
             </>
           }
+          action={
+            data.rows.length > 0 ? (
+              <ExportButton
+                disabled={refreshing}
+                onExport={async () => exportCreditorsCsv(await api<CreditorListDto>(`/creditors?${scope}&exportar=1`))}
+              />
+            ) : null
+          }
         >
           {data.rows.length === 0 ? (
             <VizEmpty>
@@ -1394,12 +1402,6 @@ export const CreditorPanel = memo(function CreditorPanel({
             </VizEmpty>
           ) : (
             <>
-              <div className="mb-3 flex justify-end">
-                <ExportButton
-                  disabled={refreshing}
-                  onExport={async () => exportCreditorsCsv(await api<CreditorListDto>(`/creditors?${scope}&exportar=1`))}
-                />
-              </div>
               {mobile ? <CreditorCompactList data={data} refreshing={refreshing} /> : <CreditorTable data={data} refreshing={refreshing} />}
               <Pager
                 page={data.page}
