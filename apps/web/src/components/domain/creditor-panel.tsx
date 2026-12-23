@@ -3,6 +3,7 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { SearchIcon } from 'lucide-react';
+import { Tooltip as TooltipPrimitive } from 'radix-ui';
 import { SearchableCombobox } from '@/components/domain/searchable-combobox';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -720,35 +721,114 @@ function trendText(row: CreditorRow, comparison: NonNullable<CreditorListDto['co
 
 /** Empenhado por ano em colunas mínimas, com o ano de referência em destaque. */
 function TrendCell({ row, data }: { row: CreditorRow; data: CreditorListDto }) {
+  /** Ano da coluna sob o mouse, destacado na célula e no balão. */
+  const [hovered, setHovered] = useState<number | null>(null);
   const max = Math.max(0, ...row.yearly);
   const { comparison } = data;
   const period = comparison?.until ? ` até ${dayMonth(comparison.until)}` : '';
-  const hint = [
+  const share = (value: number, floor: number) => (value > CENT && max > 0 ? Math.max(floor, (value / max) * 100) : 0);
+  const opacity = (year: number) => ((hovered ?? data.payableYear) === year ? 1 : 0.45);
+  const label = [
     ...data.years.map((year, index) => `${year}: ${formatMoney(row.yearly[index] ?? 0)}`),
     ...(comparison
-      ? [
-          `Comparação${period ? ` (${period.trim()})` : ''}: ${formatMoney(row.previous)} em ${comparison.previousYear}, ${formatMoney(row.current)} em ${comparison.year}`,
-        ]
+      ? [`Comparação${period}: ${formatMoney(row.previous)} em ${comparison.previousYear}, ${formatMoney(row.current)} em ${comparison.year}`]
       : []),
-  ].join('\n');
+  ].join('; ');
+  const difference = row.current - row.previous;
   return (
-    <div title={hint}>
-      <div aria-hidden className="flex h-5 items-end gap-0.5 border-b border-[#c3c6bf]">
-        {row.yearly.map((value, index) => (
-          <span
-            key={data.years[index]}
-            className="w-2.5"
-            style={{
-              height: `${value > CENT && max > 0 ? Math.max(6, (value / max) * 100) : 0}%`,
-              backgroundColor: STAGE_COLORS.committed,
-              opacity: data.years[index] === data.payableYear ? 1 : 0.45,
-            }}
-          />
-        ))}
-      </div>
-      {comparison ? <div className="mt-0.5 whitespace-nowrap text-[12px] text-[#4a504b] tabular-nums">{trendText(row, comparison)}</div> : null}
-      <span className="sr-only">{hint}</span>
-    </div>
+    <TooltipPrimitive.Root delayDuration={100} disableHoverableContent onOpenChange={(open) => !open && setHovered(null)}>
+      <TooltipPrimitive.Trigger asChild>
+        <div
+          role="img"
+          aria-label={`Empenhado por ano. ${label}`}
+          tabIndex={0}
+          onPointerLeave={() => setHovered(null)}
+          className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marca"
+        >
+          <div className="flex h-5 border-b border-[#c3c6bf]">
+            {row.yearly.map((value, index) => {
+              const year = data.years[index]!;
+              return (
+                // A faixa inteira do ano responde ao mouse, e não só a coluna, que pode ser mínima.
+                <span key={year} onPointerEnter={() => setHovered(year)} className="flex h-full w-3 items-end pr-0.5">
+                  <span
+                    className="w-full transition-opacity motion-reduce:transition-none"
+                    style={{ height: `${share(value, 6)}%`, backgroundColor: STAGE_COLORS.committed, opacity: opacity(year) }}
+                  />
+                </span>
+              );
+            })}
+          </div>
+          {comparison ? (
+            <div className="mt-0.5 whitespace-nowrap text-[12px] text-[#4a504b] tabular-nums">{trendText(row, comparison)}</div>
+          ) : null}
+        </div>
+      </TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal>
+        {/* Abre para cima, para não tapar as linhas seguintes; a margem do alto é a navegação com o cabeçalho fixo. */}
+        <TooltipPrimitive.Content
+          side="top"
+          align="start"
+          alignOffset={-12}
+          sideOffset={6}
+          arrowPadding={16}
+          collisionPadding={{ top: 64, left: 12, right: 12, bottom: 12 }}
+          className="pointer-events-none z-50 w-80 border border-[#141714] bg-white p-3.5 text-[13px] text-[#141714] data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 motion-reduce:animate-none"
+        >
+          <div aria-hidden>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5a605b]">Empenhado por ano</div>
+            <div className="mt-2">
+              {data.years.map((year, index) => {
+                const value = row.yearly[index] ?? 0;
+                const strong = (hovered ?? data.payableYear) === year;
+                return (
+                  <div
+                    key={year}
+                    className={cn(
+                      '-mx-1.5 grid grid-cols-[2.25rem_1fr_auto] items-center gap-2.5 px-1.5 py-[3px] tabular-nums',
+                      strong ? 'font-semibold' : 'text-[#4a504b]',
+                      hovered === year && 'bg-[#f0f2ec]',
+                    )}
+                  >
+                    <span>{year}</span>
+                    <span className="block h-2">
+                      <span
+                        className="block h-full transition-opacity motion-reduce:transition-none"
+                        style={{ width: `${share(value, 1)}%`, backgroundColor: STAGE_COLORS.committed, opacity: opacity(year) }}
+                      />
+                    </span>
+                    <span className="min-w-28 text-right">{Math.abs(value) > CENT ? formatMoney(value) : '—'}</span>
+                  </div>
+                );
+              })}
+            </div>
+            {comparison ? (
+              <div className="mt-2.5 border-t border-[#e1e3dd] pt-2.5">
+                <div className="text-[12px] text-[#5a605b]">
+                  {comparison.until ? `Comparação dos dois anos${period}` : 'Comparação dos dois anos inteiros'}
+                </div>
+                <dl className="mt-1 grid grid-cols-[1fr_auto] gap-y-0.5 tabular-nums">
+                  <dt>{comparison.previousYear}</dt>
+                  <dd className="text-right">{formatMoney(row.previous)}</dd>
+                  <dt>{comparison.year}</dt>
+                  <dd className="text-right">{formatMoney(row.current)}</dd>
+                  <dt className="font-semibold">Diferença</dt>
+                  <dd className="text-right font-semibold">
+                    {Math.abs(difference) > CENT
+                      ? `${difference > 0 ? '+' : '−'}${formatMoney(Math.abs(difference))}`
+                      : 'nenhuma'}
+                    {row.previous > CENT && row.current > CENT && trendText(row, comparison) !== 'igual' ? ` (${trendText(row, comparison)})` : ''}
+                  </dd>
+                </dl>
+              </div>
+            ) : null}
+          </div>
+          <TooltipPrimitive.Arrow asChild>
+            <span className="block size-2.5 -translate-y-1/2 rotate-45 border-b border-r border-[#141714] bg-white" />
+          </TooltipPrimitive.Arrow>
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
   );
 }
 

@@ -1702,8 +1702,10 @@ Conteúdo da aba `Fornecedores`. Alterna duas óticas: **Notas** (principal) e *
   (`?aba=fornecedores&credor=…&ano_credor=…`), ao lado do `exercicio`. É a única aba com endereço.
   Abrir e fechar um credor cria entrada no histórico; filtro e ano só trocam a atual. Sair da aba tira
   os parâmetros dela, e voltar devolve os filtros e o credor.
-- Cada linha traz a tendência em colunas mínimas (o ano de referência em destaque) e a variação;
-  os valores de cada ano ficam na dica.
+- Cada linha traz a tendência em colunas mínimas (o ano de referência em destaque) e a variação. O
+  mouse ou o foco abre um **balão** (Radix, `TrendCell`) com barra e valor de cada ano e a comparação
+  dos dois últimos no mesmo período. A coluna sob o mouse destaca o ano dela no balão, que abre para
+  cima, para não tapar as linhas seguintes, e não captura o mouse.
 - O filtro de situação e o de entes públicos valem para a tabela, a régua e o panorama.
 - Entes públicos aparecem identificados na linha e podem ser ocultados.
 - Clicar num credor abre o perfil: totais (com o resumo dos contratos ligados pelo nome, que leva
