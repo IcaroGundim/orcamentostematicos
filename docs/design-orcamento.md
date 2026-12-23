@@ -1737,6 +1737,10 @@ empenho, o ano corrente vazio é pulado sem erro. Opções: `--ano`, `--desde`,
 `--sem-detalhe`, `--so-detalhe`, `--tempo`, `--pessoas-fisicas`, `--dry-run`. Uma trava no
 banco impede duas coletas ao mesmo tempo.
 
+Na VPS, roda todo dia às 03:30 de Rio Branco (`orcamentostematicos-collect-notas.timer`, por
+`collect.sh notas --tempo=180`), sem nomes de pessoas físicas. A carga inicial, de 2026-12-23, é o
+serviço `orcamentostematicos-carga-notas`, que retoma sozinho e pode ser removido quando terminar.
+
 ## 9. Decisões deliberadas (não "corrigir")
 
 1. *(Retirado em 2026-10-14, item 27.)* Era o zoom constante de 95%
