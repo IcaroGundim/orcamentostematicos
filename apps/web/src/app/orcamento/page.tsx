@@ -15,7 +15,8 @@ import { toast } from 'sonner';
 import { PayrollPanel, type PayrollDto } from '@/components/domain/payroll-panel';
 import { ProcurementPanel } from '@/components/domain/procurement-panel';
 import { RevenuePanel } from '@/components/domain/revenue-panel';
-import { SupplierPanel } from '@/components/domain/supplier-panel';
+import { CreditorPanel, type SelectedCreditor } from '@/components/domain/creditor-panel';
+import { ExpenseNotesPanel } from '@/components/domain/expense-notes-panel';
 import { BudgetCreditsPanel } from '@/components/domain/budget-credits-panel';
 import type {
   CreditFocus,
@@ -121,6 +122,7 @@ type ContentView =
   | 'fiscal'
   | 'payroll'
   | 'revenue'
+  | 'notes'
   | 'procurement'
   | 'suppliers';
 
@@ -136,6 +138,7 @@ const CONTENT_VIEWS: { id: ContentView; label: string }[] = [
   { id: 'fiscal', label: 'Órgão' },
   { id: 'payroll', label: 'Folha de pagamento' },
   { id: 'revenue', label: 'Receitas' },
+  { id: 'notes', label: 'Notas' },
   { id: 'procurement', label: 'Licitações' },
   { id: 'suppliers', label: 'Fornecedores' },
 ];
@@ -152,11 +155,11 @@ const pagePadding = 'px-6 xl:px-10';
 
 /** "Ações, Gráficos, Créditos adicionais, Órgão, Folha de pagamento e Receitas" — derivado para não desatualizar o rótulo. */
 /**
- * Receitas, Licitações e Fornecedores têm API restrita à SEPLAN: para o visualizador
+ * Receitas, Notas, Licitações e Fornecedores têm API restrita à SEPLAN: para o visualizador
  * de orçamento as abas somem, em vez de abrirem com erro de permissão.
  */
 const VIEWER_CONTENT_VIEWS = CONTENT_VIEWS.filter(
-  (item) => item.id !== 'revenue' && item.id !== 'procurement' && item.id !== 'suppliers',
+  (item) => item.id !== 'revenue' && item.id !== 'notes' && item.id !== 'procurement' && item.id !== 'suppliers',
 );
 
 const CONTENT_VIEWS_LABEL = new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(
@@ -1049,12 +1052,20 @@ function OrcamentoPageContent() {
     [],
   );
 
+  // O credor aberto mora aqui porque duas abas o abrem: Fornecedores e Notas.
+  const [selectedCreditor, setSelectedCreditor] = useState<SelectedCreditor | null>(null);
+  const openCreditor = useCallback((creditor: SelectedCreditor) => {
+    setSelectedCreditor(creditor);
+    setContentView('suppliers');
+  }, []);
+
   if (!session) return null;
 
   const isExecutiveView =
     contentView === 'fiscal' ||
     contentView === 'payroll' ||
     contentView === 'revenue' ||
+    contentView === 'notes' ||
     contentView === 'procurement' ||
     contentView === 'suppliers';
   const isAmendmentsDimension = view === 'amendments';
@@ -1542,6 +1553,22 @@ function OrcamentoPageContent() {
             </TabsContent>
 
             {/*
+              Notas de empenho, liquidação e pagamento: Portal da Transparência, coletado por
+              `scripts/collect-expense-notes.mjs`. Começa no exercício do cabeçalho e depois
+              tem ano próprio; só a SEPLAN, e a primeira consulta sai ao abrir (seção 7.11).
+            */}
+            {isSeplan ? (
+              <TabsContent value="notes" forceMount>
+                <ExpenseNotesPanel
+                  active={contentView === 'notes'}
+                  defaultYear={loadedYear}
+                  pagePadding={pagePadding}
+                  onOpenCreditor={openCreditor}
+                />
+              </TabsContent>
+            ) : null}
+
+            {/*
               Licitações e contratos: Portal das Licitações do TCE-AC, coletado por job
               (`scripts/collect-procurements.mjs`) e vinculado aos órgãos/unidades do QDD.
             */}
@@ -1560,13 +1587,18 @@ function OrcamentoPageContent() {
             </TabsContent>
 
             {/*
-              Fornecedores: todos os anos coletados do TCE-AC, agregados e paginados no
-              servidor (`/api/suppliers`). Não segue o exercício do cabeçalho; só a SEPLAN.
-              A primeira consulta sai quando a aba é aberta (seção 7.10).
+              Fornecedores: as notas de cada credor (`/api/creditors`) e, na segunda ótica, os
+              contratos do TCE-AC (`/api/suppliers`), em todos os anos. Não segue o exercício do
+              cabeçalho; só a SEPLAN. A primeira consulta sai quando a aba é aberta (seção 7.12).
             */}
             {isSeplan ? (
               <TabsContent value="suppliers" forceMount>
-                <SupplierPanel active={contentView === 'suppliers'} pagePadding={pagePadding} />
+                <CreditorPanel
+                  active={contentView === 'suppliers'}
+                  pagePadding={pagePadding}
+                  selected={selectedCreditor}
+                  onSelect={setSelectedCreditor}
+                />
               </TabsContent>
             ) : null}
           </Tabs>

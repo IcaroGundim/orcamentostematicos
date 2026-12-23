@@ -79,7 +79,10 @@ Regras de uso:
    `Fornecedores` consulta `/api/suppliers` (agregado e paginado no servidor) a
    cada busca, ordenação ou página, e `/api/suppliers/detail` ao abrir um
    fornecedor — a primeira consulta só sai quando a aba é aberta. Nenhuma das
-   duas segue o exercício do cabeçalho (seção 9, item 29). `load()` depende de `year`, e o efeito de sessão/redirect
+   duas segue o exercício do cabeçalho (seção 9, item 29). Desde 2026-12-23 as
+   **notas de empenho, liquidação e pagamento** entram na mesma exceção (são
+   ~85 mil empenhos por ano): a aba `Notas` consulta `/api/expense-notes` e a
+   ótica principal da `Fornecedores`, `/api/creditors` (seção 6.12). `load()` depende de `year`, e o efeito de sessão/redirect
    é separado do de carga — juntá-los faria o redirecionamento ser reavaliado a
    cada troca de ano.
 3. **R3 — Agregações são funções puras.** Toda agregação mora em
@@ -99,7 +102,7 @@ Regras de uso:
    re-renderizaria os painéis de **todas** as abas, inclusive as ocultas — e a
    tabela de ações chega a milhares de linhas.
 5. **R5 — Navegação em dois níveis, preservada.** Visualização
-   (`Ações`/`Gráficos`/`Créditos adicionais`/`Órgão`/`Folha de pagamento`/`Receitas`,
+   (`Ações`/`Gráficos`/`Créditos adicionais`/`Órgão`/`Folha de pagamento`/`Receitas`/`Notas`/`Licitações`/`Fornecedores`,
    abas da faixa de navegação — seção 3.2; `Ações` é a primeira e a principal —
    estado inicial da página) × Recorte (`Geral`/`Emendas parlamentares`, `VIEWS`, na
    mesma faixa, à direita).
@@ -146,14 +149,20 @@ Regras de uso:
    diferença: o job é **semanal** (`.github/workflows/receitas.yml`) e o script
    importa a classificação de `src/lib/revenue.ts` direto, em vez de manter uma
    cópia como a folha (seção 8).
+   **Exceção registrada (2026-12-23):** as notas de empenho, liquidação e
+   pagamento são guardadas nota a nota, e não em agregados, porque a nota é o
+   próprio dado pedido pelo dono do produto. O dado pessoal continua fora por
+   padrão: nota de pessoa física entra com valores, classe e órgão, sem nome,
+   CPF (que o portal já mascara) nem histórico (seção 6.12). Guardar os nomes é
+   decisão do dono do produto e só muda uma opção do coletor.
 10. **R10 — Autorização e somente-leitura.** Dois papéis abrem a página:
     `SEPLAN_ADMIN` e `ORCAMENTO_VISUALIZADOR`. Qualquer outra sessão vai para a
     tela inicial do seu papel (`homeRouteForRole`, `src/lib/roles.ts`), e a
     falta de sessão vai para `/login`. O módulo não escreve em nenhuma tabela:
-    nenhuma rota de escrita nova para este domínio. As abas Receitas, Licitações e
-    Fornecedores, o assistente e as Configurações são só da SEPLAN (as rotas
-    `/api/revenue`, `/api/procurements` e `/api/suppliers*` recusam os demais
-    papéis, e a página nem monta as abas para eles).
+    nenhuma rota de escrita nova para este domínio. As abas Receitas, Notas,
+    Licitações e Fornecedores, o assistente e as Configurações são só da SEPLAN (as
+    rotas `/api/revenue`, `/api/expense-notes*`, `/api/creditors*`,
+    `/api/procurements` e `/api/suppliers*` recusam os demais papéis, e a página nem monta as abas para eles).
 
     O `ORCAMENTO_VISUALIZADOR` existe para quem precisa acompanhar a execução sem
     participar da curadoria: vê a execução do **estado inteiro**, com filtros de
@@ -176,7 +185,9 @@ Regras de uso:
     (`npm run db:push`, backup antes, bloqueio de DROP) e registre aqui. Alterar
     `PayrollSnapshot`/`PayrollGroup` exige reescrever as seções 6.6 e 8; alterar
     `RevenueMonth` (criada em 2026-10-15 pelo push protegido, para as receitas),
-    as seções 6.8 e 8.
+    as seções 6.8 e 8; alterar `ExpenseNote`, `ExpenseLiquidation`,
+    `ExpensePayment` ou `ExpenseNoteCollection` (2026-12-23, notas de empenho,
+    liquidação e pagamento), as seções 6.12 e 8.2.
 
     Registro da única exceção até hoje: o valor `ORCAMENTO_VISUALIZADOR` no enum
     `UserRole`, a aplicar pelo push protegido (em 2026-12-11 ainda não estava no
@@ -1150,6 +1161,50 @@ Todos os anos coletados de uma vez, agregados no servidor (`/api/suppliers`,
   inteira é de ~28 mil linhas. Cada recorte (órgão × ano) é reagregado na
   primeira vez (~0,25 s) e guardado no mesmo cache, até 48 recortes por dia.
 
+### 6.12 Notas de empenho, liquidação e pagamento (`src/lib/expense-notes.ts`)
+
+Fonte: módulo de despesas do Portal da Transparência do Estado
+(`transparencia.ac.gov.br/despesas`), coletado por `scripts/collect-expense-notes.mjs`
+(seção 8.2) de `EXPENSE_NOTES_FIRST_YEAR` (2019, o primeiro exercício do sistema) ao ano
+corrente. Regras puras em `expense-notes.ts`; a soma e a paginação são feitas em SQL
+(`expense-notes-store.ts`), porque carregar ~600 mil empenhos na memória, como a
+`procurement-store.ts` faz com os contratos, não cabe.
+
+- **Identidade da nota**: `ano-número` (`3040012570` de 2026 → `2026-3040012570`). O número
+  é único dentro do ano em todos os exercícios de 2019 a 2026 (conferido em 2026-12-23).
+- **Empenhado** é o `totalempenho` do portal, já com complementos e sem anulações, e não o
+  valor original. **A liquidar** = empenhado − liquidado. **A pagar** = liquidado − pago.
+- **Três anos diferentes.** Um empenho de 2025 pode ser liquidado e pago em 2026 (restos a
+  pagar). Na lista de empenhos, e em toda a ótica de credores, o ano é o **do empenho**; na de
+  liquidações, o da liquidação; na de pagamentos, o do pagamento. O rótulo do seletor diz qual.
+  Por isso o pago de um ano muda conforme a lista, e isso não é erro.
+- **Cobertura**: Executivo, Ministério Público e Defensoria. ALEAC, TCE e TJAC **não**
+  publicam as notas no portal, então os totais ficam abaixo dos do QDD. As abas avisam.
+- **Credor** (`creditorKey`): a raiz do CNPJ (8 dígitos), que junta matriz e filiais. O nome
+  exibido é o de maior valor empenhado, com preferência para as notas de fornecedor: o CNPJ da
+  Saúde aparece também com o nome de quem recebeu suprimento de fundos.
+- **Pessoa física**: sem a opção `--pessoas-fisicas`, a nota entra sem nome, documento e
+  histórico, com a chave única `PF`. Nas classes que citam pessoas mesmo sob um CNPJ
+  (suprimento de fundos, ações judiciais, auxílios), também saem o histórico e, no suprimento,
+  o nome. Os valores entram sempre, para os totais fecharem.
+- **Grupos de credor** (`creditorGroupOf`): a classe do portal em nove grupos. A aba
+  Fornecedores abre em **Fornecedores e prestadores**; sem isso, folha, previdência,
+  municípios e dívida tomariam o topo. Classe nova cai em `OUTROS`, nunca some.
+- **Órgão e unidade**: `completo` junta o código do **órgão** ao nome da **unidade** ("721 -
+  FUNDO ESTADUAL DE SAÚDE", "721 - FUNDAÇÃO HOSPITAL…"). O código é o mesmo do QDD, sem casamento
+  por nome. Os nomes exibidos vêm do cadastro do exercício (`ExerciseOrganization`,
+  `ExerciseUnit`); o do portal, que cola palavras na quebra de linha, é só a reserva.
+- **Detalhe pendente**: o portal só entrega liquidações e pagamentos empenho a empenho. Enquanto
+  o de uma nota não chega, os totais dela já estão certos (vêm da lista) e a tela diz que as notas
+  ainda não foram coletadas. Isso é diferente de "sem pagamento". A nota está pendente quando o
+  total atual difere do total de quando o detalhe foi lido (`syncedLiquidated`, `syncedPaid`).
+- **Contratos do mesmo credor**: o TCE-AC não publica CNPJ, então a ligação é **pelo nome** e a
+  tela diz isso (`matchContractSuppliers`). Pontuação e forma jurídica (LTDA, ME, EPP, EIRELI,
+  S/A) não contam. O portal corta a razão social em 40 ou 60 caracteres; nesses comprimentos,
+  vale o prefixo quando ele leva a uma empresa só. Nome abreviado de outro jeito fica sem
+  ligação, e por isso a falta de contrato na tela não prova que ele não exista.
+  Valor de contrato **nunca** se soma a valor de nota: são o combinado e o executado.
+
 ## 7. Componentes do módulo
 
 ### 7.1 `ExecutionChartCard` (`execution-breakdown-panel.tsx:110-206`)
@@ -1579,8 +1634,39 @@ aba é aberta pela primeira vez.
   situação, valor (a parcela do rateio, com o valor do processo embaixo quando há
   mais de um fornecedor) e link para o TCE-AC; exporta CSV com a chave do portal
   (`externalId`).
-- A aba é a base para os pagamentos por fornecedor, que o dono do produto vai
-  trazer depois.
+- Desde 2026-12-23 é a ótica secundária da aba Fornecedores, "Contratos (TCE-AC)"; a
+  principal é a `CreditorPanel` (seção 7.12).
+
+### 7.11 `ExpenseNotesPanel` (`expense-notes-panel.tsx`)
+
+Aba `Notas`, só da SEPLAN, `memo` + `forceMount`, com a primeira consulta só ao abrir.
+
+- **Estágio**: `Empenhos`, `Liquidações` ou `Pagamentos`. Cada um lista as próprias notas, com o
+  ano da data do estágio. O ano começa no exercício do cabeçalho e depois é da aba.
+- **Filtros**: busca (número, credor, CNPJ, histórico), órgão, grupo de credor, mês e ordem.
+- Clicar no nome do credor abre o perfil dele na aba Fornecedores; o credor aberto mora na
+  página, porque as duas abas o abrem.
+- **Régua**, **por mês** (clicar filtra) e **por órgão** (clicar filtra) seguem os filtros; cada
+  gráfico ignora o próprio filtro, para manter a comparação.
+- **Tabela** paginada no servidor. Abrir uma linha mostra a sequência inteira da nota
+  (`ExpenseNoteTrail`): empenho, liquidações e pagamentos, com datas, números e saldos.
+- **Lista incompleta**: enquanto houver liquidações ou pagamentos por ler, a aba diz quantos
+  empenhos faltam e que parcela do valor já foi lida (`CoverageNote`). A cobertura olha os
+  empenhos do ano e do anterior e não segue os filtros.
+- **Exportar CSV** do recorte, até 20 mil linhas (`NOTES_EXPORT_LIMIT`); acima disso a tela avisa
+  que cortou.
+
+### 7.12 `CreditorPanel` (`creditor-panel.tsx`)
+
+Conteúdo da aba `Fornecedores`. Alterna duas óticas: **Notas** (principal) e **Contratos
+(TCE-AC)** (a `SupplierPanel`). Sem notas coletadas, abre em Contratos e diz por quê.
+
+- **Régua**: credores · empenhado · liquidado · pago · a pagar · concentração nos 10 maiores
+  (pelo pago).
+- **Tabela** de credores logo abaixo da régua, e o **panorama** depois dela: quem mais recebeu,
+  quem mais tem a receber, órgãos e anos do empenho (os dois últimos recortam a aba).
+- Clicar num credor abre o perfil: valores por ano e por órgão, as notas dele (com
+  a mesma sequência da aba Notas) e, no fim, os contratos ligados pelo nome.
 
 ## 8. Coleta da folha — job
 
@@ -1632,6 +1718,24 @@ lê o `.env.local`):
 - falha (HTTP, página única estourada, mês sem linhas) aborta só aquele
   exercício, que mantém os dados anteriores; o job sai com erro no fim;
 - grava o exercício inteiro numa transação (`deleteMany` + `createMany`).
+
+### 8.2 Coleta das notas de empenho, liquidação e pagamento
+
+`scripts/collect-expense-notes.mjs` (`npm run collect:expense-notes`), em duas fases:
+
+1. **Lista de empenhos**, um mês por requisição (`periodo=2`, sem paginar). A paginação do
+   portal **não tem ordem estável**: em páginas, 2025 veio com 1.090 empenhos repetidos e outros
+   tantos faltando. O ano só é gravado se a soma bater com `/despesas/totais` (tolerância de um
+   centavo por milhão); senão, fica o que já estava. Grava por *upsert*, para não apagar as
+   liquidações e os pagamentos já lidos, e retira o que saiu do portal.
+2. **Liquidações e pagamentos** das notas pendentes, do ano mais recente ao mais antigo e com os
+   fornecedores primeiro. O portal atende ~20 consultas por segundo; a carga inicial leva horas e
+   pode parar e continuar (`--tempo=MINUTOS`). Depois dela, só as notas que mudaram voltam.
+
+Sem `--ano`, relê o ano corrente e o anterior (restos a pagar). Em janeiro, antes do primeiro
+empenho, o ano corrente vazio é pulado sem erro. Opções: `--ano`, `--desde`,
+`--sem-detalhe`, `--so-detalhe`, `--tempo`, `--pessoas-fisicas`, `--dry-run`. Uma trava no
+banco impede duas coletas ao mesmo tempo.
 
 ## 9. Decisões deliberadas (não "corrigir")
 
@@ -1781,6 +1885,9 @@ lê o `.env.local`):
     Os dois são exceções de volume à R2: carregar tudo de uma vez não cabe numa
     resposta. Não "consertar" voltando a carga para dentro de `load()` nem
     amarrando o ano da aba ao seletor do cabeçalho.
+30. **As notas são a ótica principal de Fornecedores** (2026-12-23). Pedido do dono do
+    produto: ver os fornecedores pelas notas de empenho, liquidação e pagamento. Os contratos
+    do TCE-AC ficam como segunda ótica e no perfil de cada credor. Não somar as duas fontes.
 
 ## 10. Proibições explícitas
 
@@ -1801,7 +1908,8 @@ Violação de qualquer item é motivo para rejeitar a mudança:
 7. **Nenhuma duplicação de lógica** de agregação, de normalização ou de
    formatação de moeda dentro de componente.
 8. **Nenhuma chamada a portal externo no cliente**; nenhum dado pessoal
-   persistido (a regra da folha vale para qualquer integração futura).
+   persistido (a regra da folha vale para qualquer integração futura; as notas
+   de pessoa física seguem a exceção da R9).
 9. **Nenhuma mudança silenciosa de base de cálculo** (taxa de execução,
    comprometido, pessoal, emendas) — toda mudança de fórmula exige atualizar a
    seção 6 **e** os textos que explicam o cálculo na interface (tooltips,
@@ -1815,7 +1923,8 @@ Violação de qualquer item é motivo para rejeitar a mudança:
     leitura (R12). Os modelos `FiscalYear`, `ExerciseOrganization`,
     `ExerciseUnit` e `ExerciseUnitExecutor`, criados para os múltiplos
     exercícios, pertencem à importação e à curadoria; este módulo apenas lê o que
-    elas alimentam. `PayrollSnapshot`/`PayrollGroup` e `RevenueMonth` são
+    elas alimentam. `PayrollSnapshot`/`PayrollGroup`, `RevenueMonth` e as
+    tabelas `Expense*` das notas são
     escritas só pelos jobs de coleta (seção 8), nunca por rota do módulo.
 13. **Nenhuma tabela nova ad-hoc com markup próprio** onde `ExecutionTablePanel`
     serve (com `moneyColumns`/`hideRate`). É o caminho padrão para tabelas de
@@ -1903,6 +2012,9 @@ atualizar este documento.
   coleta falha em vez de somar só a primeira página. Com coleta semanal, o
   painel pode estar até uma semana atrás do portal; o rodapé da aba mostra a
   data da coleta.
+- As notas dependem dos endpoints internos `/despesas/listar`, `/despesas/liquidacao` e
+  `/despesas/pagamento`, sem contrato público. O portal não informa a qual liquidação
+  pertence cada pagamento, só o valor; a tela não inventa essa ligação.
 - O portal publica a folha com atraso; o painel mostra o mês mais recente
   disponível, que pode não ser o corrente.
 - O `payroll` carregado em paralelo com `catch` pode ficar `null` sem aviso ao
@@ -1956,6 +2068,13 @@ atualizar este documento.
 | `src/lib/procurement-store.ts` | leitura de todos os anos com cache por coleta (server-only) |
 | `src/app/api/suppliers/route.ts` + `src/app/api/suppliers/detail/route.ts` | lista paginada de fornecedores e registros de um fornecedor (`SEPLAN_ADMIN`) |
 | `src/components/domain/supplier-panel.tsx` | aba Fornecedores (seção 7.10) |
+| `src/lib/expense-notes.ts` | notas de empenho, liquidação e pagamento: leitura do portal, grupos de credor, credores e DTOs (puro; seção 6.12) |
+| `src/lib/expense-notes-store.ts` | consultas SQL das notas e dos credores (server-only) |
+| `scripts/collect-expense-notes.mjs` | portal → `ExpenseNote`, `ExpenseLiquidation`, `ExpensePayment` (seção 8.2) |
+| `src/app/api/expense-notes/**`, `src/app/api/creditors/**` | leitura das notas e dos credores (`SEPLAN_ADMIN`) |
+| `src/components/domain/expense-notes-panel.tsx` | aba Notas (seção 7.11) |
+| `src/components/domain/expense-note-trail.tsx` | sequência empenho → liquidações → pagamentos de uma nota |
+| `src/components/domain/creditor-panel.tsx` | aba Fornecedores: ótica das notas e troca para os contratos (seção 7.12) |
 | `src/components/domain/overview-scheduled-actions-panel.tsx` | aba Ações (variant execution) |
 | `src/lib/payroll-scope.ts` | escopo QDD × portal, vínculos |
 | `src/lib/payroll-portal.ts` | coleta server-only |

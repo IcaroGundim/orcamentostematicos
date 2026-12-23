@@ -85,7 +85,7 @@ function orgLabelOf(code: string | null, names: Record<string, string>) {
   return name ? { acronym: organizationAcronym(code, name), name: readableName(name) } : { acronym: code, name: code };
 }
 
-interface ColumnItem {
+export interface ColumnItem {
   key: string;
   label: string;
   value: number;
@@ -98,7 +98,7 @@ interface ColumnItem {
 }
 
 /** Colunas simples (uma série), no estilo das colunas mensais da aba Licitações. */
-function ColumnChart({ items, color, height = 'h-48' }: { items: ColumnItem[]; color: string; height?: string }) {
+export function ColumnChart({ items, color, height = 'h-48' }: { items: ColumnItem[]; color: string; height?: string }) {
   const { bind, tooltip } = useChartTooltip();
   const max = Math.max(0, ...items.map((i) => i.value));
   const anySelected = items.some((i) => i.selected);
@@ -395,7 +395,7 @@ function SupplierProfileView({
 
 // ── Detalhe de um fornecedor ─────────────────────────────────────────────────
 
-function SupplierDetail({ supplierKey, todayIso }: { supplierKey: string; todayIso: string }) {
+export function SupplierDetail({ supplierKey, todayIso }: { supplierKey: string; todayIso: string }) {
   const [state, setState] = useState<{ data: SupplierDetailDto } | { error: string } | null>(null);
   const [retry, setRetry] = useState(0);
 
@@ -558,7 +558,7 @@ function SupplierDetail({ supplierKey, todayIso }: { supplierKey: string; todayI
 // ── Painel ───────────────────────────────────────────────────────────────────
 
 /**
- * Aba `Fornecedores` (contrato, seção 7.10): quem o Estado contrata, em **todos os
+ * Ótica `Contratos (TCE-AC)` da aba `Fornecedores` (contrato, seção 7.10): quem o Estado contrata, em **todos os
  * anos** coletados do TCE-AC, com os contratos de cada um. Não segue o exercício do
  * cabeçalho. A rota agrega e pagina no servidor; a primeira consulta só sai quando a
  * aba é aberta (`active`), para não pesar a carga do restante do painel.

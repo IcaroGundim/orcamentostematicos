@@ -527,3 +527,88 @@ model ProcurementRecord {
   @@index([year, organizationCode])
   @@index([year, organizationCode, unitCode])
 }
+
+/// Nota de empenho do Portal da Transparência (contrato de design, seções 6.12 e 8.2).
+/// Escrita só por `scripts/collect-expense-notes.mjs`.
+model ExpenseNote {
+  /// `ano-número`, estável entre coletas.
+  id               String  @id
+  year             Int
+  number           String
+  /// "aaaa-mm-dd", como todas as datas destas tabelas.
+  issuedAt         String
+  organizationCode String
+  unitCode         String
+  /// O portal junta o código do órgão ao nome da unidade: este é o nome da unidade.
+  unitName         String
+  /// Raiz do CNPJ; `PF` junta as pessoas físicas sem nome guardado.
+  creditorKey      String
+  creditorDocument String?
+  creditorName     String?
+  creditorClass    String
+  creditorGroup    String
+  reason           String?
+  nature           String
+  source           String
+  functionCode     String
+  subfunctionCode  String
+  history          String?
+  original         Float   @default(0)
+  cancelled        Float   @default(0)
+  complemented     Float   @default(0)
+  /// Já com complementos e sem anulações (`totalempenho` do portal).
+  committed        Float   @default(0)
+  liquidated       Float   @default(0)
+  paid             Float   @default(0)
+  /// Totais de quando as liquidações e os pagamentos foram lidos; `null` = nunca.
+  syncedLiquidated Float?
+  syncedPaid       Float?
+
+  liquidations ExpenseLiquidation[]
+  payments     ExpensePayment[]
+
+  @@index([year, organizationCode])
+  @@index([year, creditorGroup])
+  @@index([creditorKey, year])
+}
+
+model ExpenseLiquidation {
+  /// `id do empenho|número`.
+  id      String  @id
+  noteId  String
+  number  String
+  date    String
+  value   Float
+  /// Só quando difere do histórico do empenho.
+  history String?
+
+  note ExpenseNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@index([noteId])
+  @@index([date])
+}
+
+model ExpensePayment {
+  id     String @id
+  noteId String
+  number String
+  date   String
+  value  Float
+
+  note ExpenseNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@index([noteId])
+  @@index([date])
+}
+
+/// Uma linha por ano coletado: totais conferidos com o portal e datas das coletas.
+model ExpenseNoteCollection {
+  year            Int       @id
+  noteCount       Int
+  committed       Float
+  liquidated      Float
+  paid            Float
+  collectedAt     DateTime
+  /// Última gravação de liquidações e pagamentos do ano.
+  detailUpdatedAt DateTime?
+}
