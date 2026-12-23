@@ -48,6 +48,7 @@ import {
   plural,
   textArg,
   warningsField,
+  withoutCpf,
   yearArg,
   type Args,
 } from './tool-args';
@@ -102,7 +103,7 @@ export function presentProcurement(record: ProcurementRecordDto, names: Organiza
     object: clip(record.object, 260),
     modality: record.modality,
     situation: situation ? PROCUREMENT_SITUATION_LABELS[situation] : null,
-    suppliers: procurementSuppliersOf(record).slice(0, 6),
+    suppliers: procurementSuppliersOf(record).slice(0, 6).map(withoutCpf),
     value: round2(record.estimatedValue),
     ...(record.type === 'LICITACAO' ? { adjudicatedValue: round2(record.adjudicatedValue) } : {}),
     ...(record.correction && {
@@ -329,7 +330,7 @@ const SUPPLIER_NOTE =
 
 export function presentSupplier(supplier: SupplierSummary, names: OrganizationNames) {
   return {
-    name: supplier.name,
+    name: withoutCpf(supplier.name),
     contracts: supplier.contractCount,
     contractValue: round2(supplier.contractValue),
     activeContracts: supplier.activeContractCount,
@@ -378,7 +379,7 @@ export async function querySupplierRanking(source: AssistantDataSource, args: Ar
   if (found?.mode === 'partial') {
     throw new FilterError(
       `Nenhum fornecedor contém todos os termos de "${search}". Veja os nomes parecidos e repita com um deles.`,
-      found.items.slice(0, 15).map(({ name }) => ({ name })),
+      found.items.slice(0, 15).map(({ name }) => ({ name: withoutCpf(name) })),
     );
   }
   const pageSize = limitArg(args, 10, 40);
@@ -454,7 +455,7 @@ export async function getSupplierProfile(source: AssistantDataSource, args: Args
       ...warningsField(
         prepareSearchText(supplier.key) === prepareSearchText(name)
           ? []
-          : [`O nome mais próximo de "${name}" é "${supplier.name}". Confirme que é a empresa procurada.`],
+          : [`O nome mais próximo de "${name}" é "${withoutCpf(supplier.name)}". Confirme que é a empresa procurada.`],
       ),
       supplier: presentSupplier(supplier, names),
       averageContract: roundOrNull(profile.averageContract),
@@ -476,6 +477,6 @@ export async function getSupplierProfile(source: AssistantDataSource, args: Args
       ...paging,
       records: recordsOnPage.map((record) => presentProcurement(record, names, source.todayIso)),
     },
-    summary: `${supplier.name}: ${plural(records.length, 'registro', 'registros')}`,
+    summary: `${withoutCpf(supplier.name)}: ${plural(records.length, 'registro', 'registros')}`,
   };
 }

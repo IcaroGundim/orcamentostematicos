@@ -436,7 +436,8 @@ export const BUDGET_ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     parameters: {
       type: 'object',
       properties: {
-        number: text('Número da nota, "número/ano" ou o id de query_expense_notes ("2026-7216070184"). O número se repete entre os anos.'),
+        number: text('Número da nota, "número/ano" ou o id de query_expense_notes ("2026-7216070184"). O número se repete entre os anos e entre os três tipos; o id abre sempre o empenho certo.'),
+        stage: choice(NOTE_STAGES, 'Tipo da nota, quando o número é de um tipo conhecido.'),
         year: integer('Ano da nota, se souber.'),
         limit: integer('Liquidações e pagamentos por página (padrão 50, máximo 80).'),
         page: PAGE,

@@ -1242,7 +1242,9 @@ corrente. Regras puras em `expense-notes.ts`; a soma e a paginação são feitas
   liquidação ou pagamento). Usam as mesmas funções do `expense-notes-store.ts`. As telas trocam ano ou
   órgão inexistente pelo recorte padrão; o assistente recebe **erro com as opções**, porque citaria o
   número errado. O CPF que aparece na razão social do microempreendedor ou no histórico é omitido
-  (`withoutCpf`). A nota não traz a ação do QDD: em comum há só órgão, unidade, função, natureza e fonte.
+  (`withoutCpf`, também nas consultas do TCE-AC). **O número não identifica a nota**: empenho, liquidação
+  e pagamento têm sequências próprias que se cruzam (6 em cada 10 pagamentos têm o número de outro
+  empenho do mesmo ano). Só o id (`ano-número`) abre um empenho direto; pelo número vêm as opções. A nota não traz a ação do QDD: em comum há só órgão, unidade, função, natureza e fonte.
 
 ## 7. Componentes do módulo
 

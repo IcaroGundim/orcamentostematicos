@@ -68,7 +68,8 @@ import { NOTE_BALANCES, NOTE_DIMENSIONS } from '@/lib/expense-notes-store';
 import { BUDGET_ASSISTANT_TOOLS, createBudgetToolExecutor } from './budget-tools';
 import { describeQuery } from './query-label';
 import { BALANCES, NOTE_GROUPS } from './tool-definitions';
-import { parseNoteReference, withoutCpf } from './tools-notes';
+import { withoutCpf } from './tool-args';
+import { parseNoteReference } from './tools-notes';
 
 function line(expenseAccount: string, source: string, initialBudget: number, updatedBudget: number, liquidated: number) {
   return {
@@ -313,8 +314,9 @@ describe('páginas e notas', () => {
 
   it('entende o número da nota nas formas em que ele é escrito', () => {
     const id = { number: '7216070184', year: 2026 };
-    expect(parseNoteReference('2026-7216070184', null)).toEqual(id);
-    expect(parseNoteReference('2026-7216070184|7216079999', null)).toEqual(id);
+    // Só o id abre direto: o número sozinho também é de liquidações e pagamentos de outros empenhos.
+    expect(parseNoteReference('2026-7216070184', null)).toEqual({ ...id, id: '2026-7216070184' });
+    expect(parseNoteReference('2026-7216070184|7216079999', null)).toEqual({ ...id, id: '2026-7216070184' });
     expect(parseNoteReference('7216070184 / 2026', 2025)).toEqual(id);
     expect(parseNoteReference('nº 7216070184', 2026)).toEqual(id);
     expect(parseNoteReference('7216070184', null)).toEqual({ ...id, year: null });

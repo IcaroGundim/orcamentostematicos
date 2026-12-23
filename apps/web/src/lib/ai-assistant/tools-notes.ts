@@ -54,28 +54,10 @@ import {
   plural,
   textArg,
   warningsField,
+  withoutCpf,
   yearArg,
   type Args,
 } from './tool-args';
-
-function isCpf(digits: string): boolean {
-  if (/^(\d)\1+$/.test(digits)) return false;
-  const check = (length: number) => {
-    let sum = 0;
-    for (let i = 0; i < length; i += 1) sum += Number(digits[i]) * (length + 1 - i);
-    return ((sum * 10) % 11) % 10 === Number(digits[length]);
-  };
-  return check(9) && check(10);
-}
-
-/** Tira CPF do texto: a razão social do microempreendedor termina com o dele, e há histórico que cita. */
-export function withoutCpf(text: string): string {
-  return text
-    .replace(/(?<!\d)(?:\d{3}\.\d{3}\.\d{3}-?\d{2}|\d{9}-?\d{2})(?!\d)/g, (match) =>
-      isCpf(match.replace(/\D/g, '')) ? '[CPF omitido]' : match,
-    )
-    .replace(/\s*\[CPF omitido\]$/, '');
-}
 
 const nameOf = (creditor: { key: string; name: string | null }) => withoutCpf(creditorLabel(creditor));
 const historyOf = (history: string | null, max: number) => clip(history && withoutCpf(history), max);
@@ -161,14 +143,28 @@ const creditorOptions = (items: readonly CreditorName[]) =>
 
 const NO_PERSONS = 'Pessoa física não é guardada pelo nome.';
 
-/** Um credor só. Mais de um possível devolve as opções: nunca escolhe pelo modelo. */
-async function requireCreditor(reference: NotesReference, query: string): Promise<CreditorName> {
+/**
+ * Um credor só. Mais de um possível devolve as opções: nunca escolhe pelo modelo. Nome que não
+ * é o do credor letra por letra vem com aviso: "MARIA SOUZA" pode achar outra pessoa.
+ */
+async function requireCreditor(reference: NotesReference, query: string): Promise<{ creditor: CreditorName; warnings: string[] }> {
   const all = await loadCreditorNames(reference.stamp);
   const { items, mode } = matchCreditors(all, query, true);
-  if (items.length === 1 && mode === 'all') return items[0]!;
   const wanted = prepareSearchText(query);
-  const exact = items.filter((item) => item.names.some((name) => prepareSearchText(name) === wanted));
-  if (exact.length === 1) return exact[0]!;
+  const exact = items.filter((item) =>
+    item.names.some((name) => prepareSearchText(name) === wanted || prepareSearchText(withoutCpf(name)) === wanted),
+  );
+  if (exact.length === 1) return { creditor: exact[0]!, warnings: [] };
+  if (items.length === 1 && mode === 'all') {
+    const creditor = items[0]!;
+    const byCode = creditor.key === PERSON_KEY || /^[\d\s./-]+$/.test(query);
+    return {
+      creditor,
+      warnings: byCode
+        ? []
+        : [`O único credor que corresponde a "${query}" é "${displayName(creditor)}" (${creditor.key}). Confirme que é o procurado e diga o nome dele na resposta.`],
+    };
+  }
   if (items.length === 0) throw new FilterError(`Nenhum credor corresponde a "${query}". ${NO_PERSONS}`);
   throw new FilterError(
     mode === 'partial'
@@ -186,6 +182,12 @@ const amounts = (row: { committed: number; liquidated: number; paid: number }) =
   paid: round2(row.paid),
 });
 
+/** O portal não atualiza todos os empenhos antigos: o saldo deles é pista, não dívida. */
+const payableWarnings = (year: number | null, latestYear: number) =>
+  year != null && year < latestYear
+    ? [`O liquidado e não pago de empenhos anteriores a ${latestYear} é "a confirmar": o portal não atualiza todos. Não o apresente como dívida certa.`]
+    : [];
+
 export async function queryCreditorRanking(_source: AssistantDataSource, args: Args): Promise<ToolExecutionOutput> {
   const reference = await requireNotes();
   const year = requireYear(yearArg(args), reference.years);
@@ -197,6 +199,10 @@ export async function queryCreditorRanking(_source: AssistantDataSource, args: A
   const situation = choiceArg(args, 'situation', CREDITOR_SITUATIONS) ?? null;
   if (situation === 'novos' && (year ?? reference.latestYear) === reference.years[0]) {
     throw new FilterError(`${reference.years[0]} é o primeiro ano coletado: não dá para saber quem era novo.`);
+  }
+  const sort = choiceArg(args, 'sortBy', CREDITOR_SORTS) ?? 'paid';
+  if (year != null && sort === 'priorPayable') {
+    throw new FilterError('priorPayable é o saldo dos anos anteriores ao recorte: só existe sem year.');
   }
   const search = textArg(args, 'search');
   const found = search ? matchCreditors(await loadCreditorNames(reference.stamp), search, true) : null;
@@ -217,7 +223,7 @@ export async function queryCreditorRanking(_source: AssistantDataSource, args: A
     situation,
     search: '',
     keys: found ? new Set(found.items.map((item) => item.key)) : null,
-    sort: choiceArg(args, 'sortBy', CREDITOR_SORTS) ?? 'paid',
+    sort,
     page: pageArg(args),
     pageSize,
   });
@@ -229,7 +235,7 @@ export async function queryCreditorRanking(_source: AssistantDataSource, args: A
     notes: row.noteCount,
     ...amounts(row),
     payable: round2(row.payable),
-    priorPayable: round2(row.priorPayable),
+    ...(year == null ? { priorPayable: round2(row.priorPayable) } : {}),
     ...(row.publicBody ? { publicBody: true } : {}),
     mainElement: elementText(row.topElementCode),
     mainOrganization: organizationText(row.topOrganizationCode, reference.organizationNames),
@@ -249,7 +255,8 @@ export async function queryCreditorRanking(_source: AssistantDataSource, args: A
         hidePublicBodies: hidePublicBodies || undefined,
         search,
       },
-      note: `${NOTES_NOTE} ${PERSONS_NOTE} O ano é o do empenho. payable = liquidado e não pago dos empenhos de ${payableYear}; priorPayable = o mesmo de anos anteriores, que o portal não atualiza por completo: não é dívida certa.`,
+      note: `${NOTES_NOTE} ${PERSONS_NOTE} O ano é o do empenho. payable = liquidado e não pago dos empenhos de ${payableYear}${year == null ? '; priorPayable = o mesmo de anos anteriores, que o portal não atualiza por completo: não é dívida certa' : '. O saldo de anos anteriores só aparece sem year'}.`,
+      ...warningsField(payableWarnings(year, reference.latestYear)),
       ...(comparison
         ? {
             comparison: `committedInPeriod é o empenhado de ${comparison.year} e committedInPreviousPeriod o de ${comparison.previousYear}${comparison.until ? `, ambos de janeiro até ${comparison.until.split('-').reverse().join('/')}` : ''}.`,
@@ -260,7 +267,7 @@ export async function queryCreditorRanking(_source: AssistantDataSource, args: A
         notes: totals.noteCount,
         ...amounts(totals),
         payable: round2(totals.payable),
-        priorPayable: round2(totals.priorPayable),
+        ...(year == null ? { priorPayable: round2(totals.priorPayable) } : {}),
       },
       ...(list.overview.concentration != null && !search
         ? { top10SharePctOfPaid: round2(list.overview.concentration) }
@@ -276,7 +283,8 @@ export async function getCreditorProfile(_source: AssistantDataSource, args: Arg
   const reference = await requireNotes();
   const query = textArg(args, 'creditor');
   if (!query) throw new FilterError('Informe o nome ou o CNPJ do credor.');
-  const { key } = await requireCreditor(reference, query);
+  const { creditor: found, warnings } = await requireCreditor(reference, query);
+  const { key } = found;
   const year = requireYear(yearArg(args), reference.years);
   const detail = await loadCreditorDetail(key, year);
   if (!detail) throw new FilterError(`Nenhum credor corresponde a "${query}".`);
@@ -291,6 +299,7 @@ export async function getCreditorProfile(_source: AssistantDataSource, args: Arg
     data: {
       collectedAt: collectedDay(reference),
       applied: { creditor: name, year: year ?? 'todos os anos do empenho' },
+      ...warningsField([...warnings, ...payableWarnings(year, detail.latestYear)]),
       note: `${NOTES_NOTE}${key === PERSON_KEY ? ` ${PERSONS_NOTE}` : ''} Para as notas uma a uma: query_expense_notes com creditor "${key}". Para os contratos: get_supplier_profile com o nome em contractSuppliers.`,
       creditor: name,
       cnpjRoot: key,
@@ -301,7 +310,8 @@ export async function getCreditorProfile(_source: AssistantDataSource, args: Arg
         notes: creditor.noteCount,
         ...amounts(creditor),
         [`payableOf${detail.payableYear}`]: round2(creditor.payable),
-        priorPayableToConfirm: round2(creditor.priorPayable),
+        // Com um ano escolhido, os anteriores ficam fora do recorte: zero seria falso.
+        ...(year == null ? { priorPayableToConfirm: round2(creditor.priorPayable) } : {}),
       },
       byYear: detail.byYear.map((row) => ({ year: row.year, notes: row.noteCount, ...amounts(row) })),
       byOrganization: detail.organizations.slice(0, 20).map((row) => ({
@@ -384,7 +394,8 @@ export async function queryExpenseNotes(source: AssistantDataSource, args: Args)
   const applied: Record<string, unknown> = { stage };
 
   const creditorQuery = textArg(args, 'creditor');
-  const creditor = creditorQuery ? await requireCreditor(reference, creditorQuery) : null;
+  const match = creditorQuery ? await requireCreditor(reference, creditorQuery) : null;
+  const creditor = match?.creditor ?? null;
   const dateFrom = dateArg(args, 'dateFrom');
   const dateTo = dateArg(args, 'dateTo');
   const commitmentYear = requireYear(yearArg(args, 'commitmentYear'), years);
@@ -502,7 +513,10 @@ export async function queryExpenseNotes(source: AssistantDataSource, args: Args)
     units: new Map(units.map((item) => [item.code, item.name])),
     creditors: new Map((names ?? []).map((item) => [item.key, `${displayName(item)} (${item.key})`])),
   };
-  const warnings = coverageWarning(stage, list.coverage, !creditor);
+  const warnings = [...(match?.warnings ?? []), ...coverageWarning(stage, list.coverage, !creditor)];
+  if (isCommitment && (totals.liquidated ?? 0) - (totals.paid ?? 0) > 0.005) {
+    warnings.push(...payableWarnings(year ?? commitmentYear ?? reference.years[0]!, reference.latestYear));
+  }
   if (totals.count === 0) {
     warnings.push('Nenhuma nota neste recorte. Tente menos termos, sinônimos com "|", outro ano ou allYears.');
   }
@@ -564,10 +578,10 @@ export async function queryExpenseNotes(source: AssistantDataSource, args: Args)
 }
 
 /** "2026-7216070184", "7216070184/2026", "7216070184" com o ano à parte ou a chave de uma linha. */
-export function parseNoteReference(value: string, year: number | null): { number: string; year: number | null } | null {
+export function parseNoteReference(value: string, year: number | null): { number: string; year: number | null; id?: string } | null {
   const text = value.split('|')[0]!.replace(/\s+/g, '');
   const byId = /^(20\d{2})-(\d+)$/.exec(text);
-  if (byId) return { number: byId[2]!, year: Number(byId[1]) };
+  if (byId) return { number: byId[2]!, year: Number(byId[1]), id: text };
   const withYear = /^(\d+)\/(20\d{2})$/.exec(text);
   if (withYear) return { number: withYear[1]!, year: Number(withYear[2]) };
   const digits = text.replace(/\D/g, '');
@@ -579,24 +593,32 @@ export async function getExpenseNote(_source: AssistantDataSource, args: Args): 
   const raw = textArg(args, 'number');
   const wanted = raw ? parseNoteReference(raw, requireYear(yearArg(args), reference.years)) : null;
   if (!wanted) throw new FilterError('Informe o número da nota.');
-  const matches = await findNotesByNumber(wanted.number, wanted.year);
+  // O id é de um empenho só. Procurar pelo número dele acharia também as liquidações e os
+  // pagamentos de outros: cada tipo de nota tem a sua sequência, e elas se cruzam.
+  const direct = wanted.id ? await loadNoteDetail(wanted.id) : null;
+  const stage = choiceArg(args, 'stage', NOTE_STAGES);
+  const matches = direct
+    ? []
+    : (await findNotesByNumber(wanted.number, wanted.year)).filter((match) => !stage || match.stage === stage);
   const inYear = wanted.year ? ` em ${wanted.year}` : '';
-  if (matches.length === 0) {
+  if (!direct && matches.length === 0) {
     throw new FilterError(
       `Nenhuma nota com o número ${wanted.number}${inYear}. Confira o número e o ano, ou procure com query_expense_notes. Liquidações e pagamentos recentes podem ainda não ter sido lidos.`,
     );
   }
   const ids = [...new Set(matches.map((match) => match.noteId))];
-  const details = await Promise.all(ids.slice(0, 10).map(loadNoteDetail));
+  // Um número pode estar em cada um dos três tipos, em cada ano coletado.
+  const details = direct ? [direct] : await Promise.all(ids.slice(0, 24).map(loadNoteDetail));
   if (ids.length > 1) {
+    const byId = new Map(details.flatMap((detail) => (detail ? [[detail.note.id, detail] as const] : [])));
     return {
       data: {
-        note: `O número ${wanted.number} se repete em ${ids.length} notas${inYear}. Escolha uma e repita com o id em "number".`,
-        options: details.flatMap((detail) => {
+        note: `O número ${wanted.number} aparece em ${ids.length} empenhos${inYear}: empenho, liquidação e pagamento têm numeração própria, que se repete entre os anos. Escolha pelo tipo, credor ou data e repita com o id em "number"; na dúvida, pergunte ao usuário.`,
+        options: matches.flatMap((match) => {
+          const detail = byId.get(match.noteId);
           if (!detail) return [];
-          const match = matches.find((item) => item.noteId === detail.note.id)!;
           return {
-            id: detail.note.id,
+            id: match.noteId,
             foundAs: STAGE_LABELS[match.stage][0],
             date: match.date,
             value: round2(match.value),
@@ -614,7 +636,7 @@ export async function getExpenseNote(_source: AssistantDataSource, args: Args): 
 
   const { note } = detail;
   const nature = parseExpenseAccount(note.nature.replace(/^(\d)(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1 $2 $3 $4 $5 $6'));
-  const foundAs = matches.filter((match) => match.stage !== 'empenho');
+  const foundAs = matches.every((match) => match.stage !== 'empenho') ? matches : [];
   const isPerson = note.creditorKey === PERSON_KEY;
   // As duas listas andam juntas: a mais curta só termina antes.
   const pageSize = limitArg(args, 50, 80);
@@ -629,7 +651,7 @@ export async function getExpenseNote(_source: AssistantDataSource, args: Args): 
         ...(detail.paymentsPending ? ['Há pagamentos deste empenho ainda não lidos: a lista está incompleta, o total pago está certo.'] : []),
         ...(!note.history ? ['O histórico não é guardado quando pode citar pessoas físicas, ou o portal não o publicou.'] : []),
       ]),
-      ...(foundAs.length > 0 && matches.every((match) => match.stage !== 'empenho')
+      ...(foundAs.length > 0
         ? {
             foundAs: foundAs.map((match) => ({ type: STAGE_LABELS[match.stage][0], number: match.number, date: match.date, value: round2(match.value) })),
           }

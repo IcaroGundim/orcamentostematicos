@@ -85,5 +85,24 @@ export function organizationLabel(code: string, name: string): string {
 export const actionOrganization = (action: BudgetAction) =>
   organizationLabel(action.organizationCode, action.organizationName);
 
+function isCpf(digits: string): boolean {
+  if (/^(\d)\1+$/.test(digits)) return false;
+  const check = (length: number) => {
+    let sum = 0;
+    for (let i = 0; i < length; i += 1) sum += Number(digits[i]) * (length + 1 - i);
+    return ((sum * 10) % 11) % 10 === Number(digits[length]);
+  };
+  return check(9) && check(10);
+}
+
+/** Tira CPF do texto: a razão social do microempreendedor termina com o dele, e há histórico que cita. */
+export function withoutCpf(text: string): string {
+  return text
+    .replace(/(?<!\d)(?:\d{3}\.\d{3}\.\d{3}-?\d{2}|\d{9}-?\d{2})(?!\d)/g, (match) =>
+      isCpf(match.replace(/\D/g, '')) ? '[CPF omitido]' : match,
+    )
+    .replace(/\s*\[CPF omitido\]$/, '');
+}
+
 /** `warnings` só aparece quando há aviso, para não gastar texto com lista vazia. */
 export const warningsField = (warnings: string[]) => (warnings.length > 0 ? { warnings } : {});
