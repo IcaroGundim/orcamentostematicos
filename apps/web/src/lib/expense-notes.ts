@@ -462,7 +462,43 @@ export function foldCreditors(slices: readonly CreditorSlice[]): CreditorSummary
   });
 }
 
-export const CREDITOR_SORTS = ['paid', 'committed', 'liquidated', 'payable', 'priorPayable', 'noteCount', 'name'] as const;
+/** Situação do credor no Estado inteiro, sem contar empenho todo anulado (contrato, seção 6.12). */
+export const CREDITOR_SITUATIONS = ['novos', 'parados', 'sem-pagamento'] as const;
+export type CreditorSituation = (typeof CREDITOR_SITUATIONS)[number];
+
+/** Uma linha por credor e ano do empenho. */
+export interface CreditorYearSlice {
+  creditorKey: string;
+  year: number;
+  committed: number;
+  /** Só das notas emitidas até o dia e o mês do corte. */
+  untilCutoff: number;
+}
+
+/** Empenhado por ano e a comparação do ano de referência com o anterior, no mesmo período. */
+export interface CreditorTrend {
+  /** Um valor por ano coletado, na ordem de `years`. */
+  yearly: number[];
+  current: number;
+  previous: number;
+}
+
+export function foldTrends(slices: readonly CreditorYearSlice[], years: readonly number[], referenceYear: number): Map<string, CreditorTrend> {
+  const map = new Map<string, CreditorTrend>();
+  for (const slice of slices) {
+    let trend = map.get(slice.creditorKey);
+    if (!trend) map.set(slice.creditorKey, (trend = { yearly: years.map(() => 0), current: 0, previous: 0 }));
+    const index = years.indexOf(slice.year);
+    if (index >= 0) trend.yearly[index]! += slice.committed;
+    if (slice.year === referenceYear) trend.current += slice.untilCutoff;
+    if (slice.year === referenceYear - 1) trend.previous += slice.untilCutoff;
+  }
+  return map;
+}
+
+export type CreditorRow = CreditorSummary & CreditorTrend;
+
+export const CREDITOR_SORTS = ['paid', 'committed', 'liquidated', 'payable', 'priorPayable', 'growth', 'drop', 'noteCount', 'name'] as const;
 export type CreditorSort = (typeof CREDITOR_SORTS)[number];
 
 export const PERSON_LABEL = 'Pessoas físicas (nomes não guardados)';
@@ -501,10 +537,10 @@ export function creditorConcentration(list: readonly CreditorSummary[], n = 10):
 }
 
 /** Busca (nome sem acento ou CNPJ), ordem e página. Os totais seguem a busca. */
-export function queryCreditors(
-  list: readonly CreditorSummary[],
+export function queryCreditors<T extends CreditorSummary & Partial<CreditorTrend>>(
+  list: readonly T[],
   query: { search: string; sort: CreditorSort; page: number; pageSize: number },
-): { rows: CreditorSummary[]; totals: CreditorTotals; matched: number; page: number; pageCount: number } {
+): { rows: T[]; totals: CreditorTotals; matched: number; page: number; pageCount: number } {
   const text = normalizeNoteText(query.search);
   const digits = text.replace(/[\s./-]/g, '');
   // A chave é a raiz do CNPJ: um CNPJ inteiro na busca vale pelos 8 primeiros dígitos.
@@ -518,7 +554,13 @@ export function queryCreditors(
   });
   const byName = (a: CreditorSummary, b: CreditorSummary) => creditorLabel(a).localeCompare(creditorLabel(b), 'pt-BR');
   const { sort } = query;
-  found.sort((a, b) => (sort === 'name' ? 0 : b[sort] - a[sort]) || byName(a, b));
+  const change = (item: T) => (item.current ?? 0) - (item.previous ?? 0);
+  const weight = (item: T) => {
+    if (sort === 'name') return 0;
+    if (sort === 'growth') return change(item);
+    return sort === 'drop' ? -change(item) : item[sort];
+  };
+  found.sort((a, b) => weight(b) - weight(a) || byName(a, b));
   const pageCount = Math.max(1, Math.ceil(found.length / query.pageSize));
   const page = Math.min(Math.max(1, Math.trunc(query.page) || 1), pageCount);
   return {
@@ -663,9 +705,15 @@ export interface CreditorListDto {
     group: CreditorGroup | null;
     element: string | null;
     hidePublicBodies: boolean;
+    situation: CreditorSituation | null;
   };
   /** Ano do "a pagar": o escolhido ou, sem escolha, o mais recente coletado. */
   payableYear: number | null;
+  /**
+   * Comparação da tendência. `until` ("MM-DD") é o último empenho do ano ainda em curso, e vale
+   * nos dois anos; `null` = anos inteiros. Sem ano anterior coletado, não há comparação.
+   */
+  comparison: { year: number; previousYear: number; until: string | null } | null;
   organizationNames: Record<string, string>;
   /** Totais da busca. */
   totals: CreditorTotals;
@@ -679,7 +727,7 @@ export interface CreditorListDto {
     elements: CreditorOrganizationRow[];
     byYear: CreditorYearRow[];
   };
-  rows: CreditorSummary[];
+  rows: CreditorRow[];
   matched: number;
   page: number;
   pageSize: number;

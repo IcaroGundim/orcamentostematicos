@@ -1184,6 +1184,16 @@ corrente. Regras puras em `expense-notes.ts`; a soma e a paginação são feitas
   "a confirmar", porque o portal pode não ter registrado o pagamento feito no ano seguinte. O caso
   que motivou a regra é 2024: 2,2% do liquidado segue sem pagamento, contra 0,1% em 2023 e 0,2%
   em 2025 (base completa, 2026-12-23). A causa não foi confirmada com a SEFAZ.
+- **Tendência** (`foldTrends`): empenhado por ano, com a variação do ano de referência sobre o
+  anterior. O ano mais recente está em curso, então a comparação usa, **nos dois anos**, só as notas
+  emitidas até o dia e o mês do último empenho coletado; contra o ano inteiro, quase todo credor
+  pareceria cair. É o empenhado, e não o pago, porque o pago de um ano segue subindo no seguinte.
+  Segue todos os filtros, menos o do ano. "Maior aumento" e "maior queda" ordenam pela diferença
+  em reais, não pelo percentual, que premiaria valores minúsculos.
+- **Situação do credor** (`CREDITOR_SITUATIONS`): novo no ano de referência, sem empenho nos dois
+  últimos anos, ou com empenho e nenhum pagamento. Olha a história no **Estado inteiro**, e não no
+  recorte: novo na SEE não é novo. Empenho todo anulado não conta. "Novo" quer dizer sem empenho
+  desde 2019, e não vale para o primeiro ano coletado. As pessoas físicas ficam fora (chave única).
 - **O que foi comprado**: o elemento de despesa (5º e 6º dígitos da natureza). O portal devolve o
   subelemento sempre zerado, então não há detalhe maior. O elemento 92 (exercícios anteriores) só é
   o principal de um credor quando é o único, porque não diz o que se comprou.
@@ -1680,10 +1690,15 @@ Conteúdo da aba `Fornecedores`. Alterna duas óticas: **Notas** (principal) e *
   escondido depois dela: o que foi comprado, quem mais tem a receber (só o ano de referência),
   órgãos e anos do empenho. Elementos, órgãos e anos recortam a aba, e cada um ignora o próprio
   filtro. Não há gráfico de "quem mais recebeu": seria a própria tabela, que abre nessa ordem.
-- Entes públicos aparecem identificados na linha e podem ser ocultados; a opção vale para a
-  tabela, a régua e o panorama.
-- Clicar num credor abre o perfil: valores por elemento, por ano e por órgão, as notas dele (com
-  a mesma sequência da aba Notas) e, no fim, os contratos ligados pelo nome.
+- Cada linha traz a tendência em colunas mínimas (o ano de referência em destaque) e a variação;
+  os valores de cada ano ficam na dica.
+- O filtro de situação e o de entes públicos valem para a tabela, a régua e o panorama.
+- Entes públicos aparecem identificados na linha e podem ser ocultados.
+- Clicar num credor abre o perfil: totais (com o resumo dos contratos ligados pelo nome, que leva
+  até eles), valores por elemento, por ano e por órgão, as notas dele (com a mesma sequência da aba
+  Notas) e, no fim, os contratos. Clicar num elemento, órgão ou ano **recorta só as notas** e rola
+  até elas; os totais e os gráficos do perfil continuam inteiros. O clique num ano volta para a lista
+  de empenhos, porque o ano do gráfico é o do empenho. Trocar de estágio limpa o ano.
 
 ## 8. Coleta da folha — job
 

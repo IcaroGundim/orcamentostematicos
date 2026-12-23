@@ -5,6 +5,7 @@ import {
   creditorGroupOf,
   creditorLabel,
   foldCreditors,
+  foldTrends,
   formatDocument,
   formatNatureCode,
   isDetailPending,
@@ -185,6 +186,21 @@ describe('credores', () => {
     for (const company of ['ENERGISA ACRE', 'FUNDACAO GETULIO VARGAS', 'ESTACAO VIP LTDA', 'EMPRESA BRAS DE CORREIOS', 'UNIAO FARMA LTDA']) {
       expect(named(company)).toBe(false);
     }
+  });
+
+  it('compara o mesmo período dos dois anos e ordena por aumento e queda', () => {
+    const at = (creditorKey: string, year: number, committed: number, untilCutoff = committed) => ({ creditorKey, year, committed, untilCutoff });
+    const trends = foldTrends(
+      [at('A', 2024, 5), at('A', 2025, 100, 40), at('A', 2026, 60), at('B', 2025, 90), at('B', 2026, 10), at('C', 2026, 30)],
+      [2024, 2025, 2026],
+      2026,
+    );
+    // Contra 2025 inteiro (100), A pareceria cair; até o corte (40), subiu.
+    expect(trends.get('A')).toEqual({ yearly: [5, 100, 60], current: 60, previous: 40 });
+    const list = ['A', 'B', 'C'].map((key) => ({ ...foldCreditors([slice({ creditorKey: key, creditorName: key })])[0]!, ...trends.get(key)! }));
+    const order = (sort: 'growth' | 'drop') => queryCreditors(list, { search: '', sort, page: 1, pageSize: 9 }).rows.map((row) => row.key);
+    expect(order('growth')).toEqual(['C', 'A', 'B']);
+    expect(order('drop')).toEqual(['B', 'A', 'C']);
   });
 
   it('mede a concentração pelo pago', () => {

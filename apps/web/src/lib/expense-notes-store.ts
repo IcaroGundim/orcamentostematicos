@@ -13,9 +13,11 @@ import { loadSupplierData } from '@/lib/procurement-store';
 import {
   CREDITOR_GROUPS,
   NOTES_EXPORT_LIMIT,
+  PERSON_KEY,
   creditorConcentration,
   creditorTotals,
   foldCreditors,
+  foldTrends,
   isDetailPending,
   matchContractSuppliers,
   normalizeNoteText,
@@ -24,10 +26,11 @@ import {
   type CreditorGroup,
   type CreditorListDto,
   type CreditorOrganizationRow,
+  type CreditorSituation,
   type CreditorSlice,
   type CreditorSort,
-  type CreditorSummary,
   type CreditorYearRow,
+  type CreditorYearSlice,
   type NoteDetailDto,
   type NoteListDto,
   type NoteListRow,
@@ -159,6 +162,8 @@ export interface NoteQuery {
   organization: string | null;
   group: CreditorGroup | null;
   creditor: string | null;
+  /** Elemento de despesa do empenho. */
+  element: string | null;
   search: string;
   sort: NoteSort;
   page: number;
@@ -229,12 +234,13 @@ export async function loadNotes(query: NoteQuery): Promise<NoteListDto> {
   if (year != null) base.push(source.yearIs(year));
   if (query.creditor) base.push(Prisma.sql`n."creditorKey" = ${query.creditor}`);
   if (query.group) base.push(Prisma.sql`n."creditorGroup" = ${query.group}`);
+  if (query.element) base.push(Prisma.sql`substr(n.nature, 5, 2) = ${query.element}`);
   base.push(...searchConditions(query.search, source.extraSearch));
   const byMonth = query.month != null ? [Prisma.sql`substr(${source.date}, 6, 2) = ${String(query.month).padStart(2, '0')}`] : [];
   const byOrg = query.organization ? [Prisma.sql`n."organizationCode" = ${query.organization}`] : [];
   const full = and([...base, ...byMonth, ...byOrg]);
 
-  const scopeKey = JSON.stringify([query.stage, year, query.month, query.organization, query.group, query.creditor, query.search]);
+  const scopeKey = JSON.stringify([query.stage, year, query.month, query.organization, query.group, query.creditor, query.element, query.search]);
   const summary = cached(stamp, `notes:${scopeKey}`, async () => {
     const [totals, months, organizations] = await Promise.all([
       prisma.$queryRaw<NoteListDto['totals'][]>`
@@ -345,6 +351,7 @@ export interface CreditorQuery {
   group: CreditorGroup | null;
   element: string | null;
   hidePublicBodies: boolean;
+  situation: CreditorSituation | null;
   search: string;
   sort: CreditorSort;
   page: number;
@@ -357,6 +364,27 @@ const sliceColumns = (payableYear: number) => Prisma.sql`"creditorKey", "credito
   count(*)::int AS "noteCount", min(year) AS "firstYear", max(year) AS "lastYear",
   sum(committed)::float8 AS committed, sum(liquidated)::float8 AS liquidated, sum(paid)::float8 AS paid`;
 
+/** Credores de uma situação, pela história deles em todos os órgãos e anos coletados. */
+function situationCondition(situation: CreditorSituation, referenceYear: number, latestYear: number) {
+  const valid = Prisma.sql`FILTER (WHERE committed > 0.005)`;
+  const having = {
+    novos: Prisma.sql`min(year) ${valid} = ${referenceYear}`,
+    parados: Prisma.sql`max(year) ${valid} < ${latestYear - 1}`,
+    'sem-pagamento': Prisma.sql`sum(committed) > 0.005 AND sum(paid) <= 0.005`,
+  }[situation];
+  // As pessoas físicas dividem uma chave só: a história delas não é a de um credor.
+  return Prisma.sql`"creditorKey" IN (SELECT "creditorKey" FROM "ExpenseNote" WHERE "creditorKey" <> ${PERSON_KEY} GROUP BY 1 HAVING ${having})`;
+}
+
+/** Dia e mês do último empenho do ano mais recente, o único que pode estar incompleto. */
+function readCutoff(stamp: string, latestYear: number): Promise<string> {
+  return cached(stamp, 'cutoff', async () => {
+    const [row] = await prisma.$queryRaw<{ last: string | null }[]>`
+      SELECT max("issuedAt") AS last FROM "ExpenseNote" WHERE year = ${latestYear}`;
+    return row?.last?.slice(5, 10) ?? '12-31';
+  });
+}
+
 const EMPTY_CREDITOR_TOTALS = creditorTotals([]);
 
 export async function loadCreditors(query: CreditorQuery): Promise<CreditorListDto> {
@@ -366,8 +394,9 @@ export async function loadCreditors(query: CreditorQuery): Promise<CreditorListD
       ready: false,
       collectedAt: null,
       years: [],
-      scope: { organization: null, year: null, group: query.group, element: null, hidePublicBodies: query.hidePublicBodies },
+      scope: { organization: null, year: null, group: query.group, element: null, hidePublicBodies: query.hidePublicBodies, situation: null },
       payableYear: null,
+      comparison: null,
       organizationNames: {},
       totals: EMPTY_CREDITOR_TOTALS,
       overview: { overall: EMPTY_CREDITOR_TOTALS, concentration: null, topPayable: [], organizations: [], elements: [], byYear: [] },
@@ -380,7 +409,8 @@ export async function loadCreditors(query: CreditorQuery): Promise<CreditorListD
   }
   const { stamp, years } = collection;
   const year = query.year != null && years.includes(query.year) ? query.year : null;
-  const payableYear = year ?? years.at(-1)!;
+  const latestYear = years.at(-1)!;
+  const payableYear = year ?? latestYear;
   const organizationNames = await readOrganizationNames(stamp, year);
   const organization = query.organization && organizationNames[query.organization] ? query.organization : null;
   const { group, element, hidePublicBodies } = query;
@@ -391,11 +421,15 @@ export async function loadCreditors(query: CreditorQuery): Promise<CreditorListD
     const publicKeys = await readPublicKeys(stamp);
     if (publicKeys.length > 0) byGroup.push(Prisma.sql`"creditorKey" NOT IN (${Prisma.join(publicKeys)})`);
   }
+  // No primeiro ano coletado todos seriam novos: a pergunta não tem resposta.
+  const situation = query.situation === 'novos' && payableYear === years[0] ? null : query.situation;
+  if (situation) byGroup.push(situationCondition(situation, payableYear, latestYear));
   const byElement = element ? [Prisma.sql`${ELEMENT} = ${element}`] : [];
   const byYear = year != null ? [Prisma.sql`year = ${year}`] : [];
   const byOrg = organization ? [Prisma.sql`"organizationCode" = ${organization}`] : [];
-  const base = `${group}:${hidePublicBodies}`;
-  const [creditors, organizations, elements, yearRows] = await Promise.all([
+  const base = `${group}:${hidePublicBodies}:${situation}:${situation === 'novos' ? payableYear : ''}`;
+  const until = payableYear === latestYear ? await readCutoff(stamp, latestYear) : '12-31';
+  const [creditors, organizations, elements, yearRows, trends] = await Promise.all([
     cached(stamp, `creditors:${base}:${year}:${organization}:${element}`, async () =>
       foldCreditors(
         await prisma.$queryRaw<CreditorSlice[]>`
@@ -409,15 +443,31 @@ export async function loadCreditors(query: CreditorQuery): Promise<CreditorListD
     ),
     cached(stamp, `creditor-elements:${base}:${year}:${organization}`, () => readShares(ELEMENT, [...byGroup, ...byYear, ...byOrg])),
     cached(stamp, `creditor-years:${base}:${organization}:${element}`, () => readYears([...byGroup, ...byOrg, ...byElement])),
+    // A tendência atravessa os anos: segue todos os filtros, menos o do ano.
+    cached(stamp, `creditor-trends:${base}:${payableYear}:${organization}:${element}`, async () =>
+      foldTrends(
+        await prisma.$queryRaw<CreditorYearSlice[]>`
+          SELECT "creditorKey", year, sum(committed)::float8 AS committed,
+                 coalesce(sum(committed) FILTER (WHERE substr("issuedAt", 6, 5) <= ${until}), 0)::float8 AS "untilCutoff"
+          FROM "ExpenseNote" ${and([...byGroup, ...byOrg, ...byElement])} GROUP BY 1, 2`,
+        years,
+        payableYear,
+      ),
+    ),
   ]);
 
-  const result = queryCreditors(creditors, { ...query, pageSize: CREDITORS_PAGE_SIZE });
+  const noTrend = { yearly: years.map(() => 0), current: 0, previous: 0 };
+  const listed = creditors.map((item) => ({ ...item, ...(trends.get(item.key) ?? noTrend) }));
+  const result = queryCreditors(listed, { ...query, pageSize: CREDITORS_PAGE_SIZE });
   return {
     ready: true,
     collectedAt: collection.collectedAt,
     years,
-    scope: { organization, year, group, element, hidePublicBodies },
+    scope: { organization, year, group, element, hidePublicBodies, situation },
     payableYear,
+    comparison: years.includes(payableYear - 1)
+      ? { year: payableYear, previousYear: payableYear - 1, until: until === '12-31' ? null : until }
+      : null,
     organizationNames,
     totals: result.totals,
     overview: {
@@ -509,6 +559,11 @@ export async function loadCreditorDetail(key: string): Promise<CreditorDetailDto
       ({ key: supplier, name, contractCount, contractValue }) => ({ key: supplier, name, contractCount, contractValue }),
     ),
   };
+}
+
+/** Elemento de despesa vindo da URL: dois dígitos ou nada. */
+export function parseElement(value: string | null): string | null {
+  return /^\d{2}$/.exec(value ?? '')?.[0] ?? null;
 }
 
 export function parseCreditorGroup(value: string | null): CreditorGroup | null {

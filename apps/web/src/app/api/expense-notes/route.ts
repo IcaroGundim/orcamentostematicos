@@ -1,10 +1,10 @@
 import { NextRequest } from 'next/server';
 import { forbidden, getAuthUser, ok, unauthorized } from '@/lib/auth-server';
 import { NOTE_SORTS, NOTE_STAGES } from '@/lib/expense-notes';
-import { loadNotes, parseCreditorGroup } from '@/lib/expense-notes-store';
+import { loadNotes, parseCreditorGroup, parseElement } from '@/lib/expense-notes-store';
 
 /**
- * GET /api/expense-notes?estagio=empenho|liquidacao|pagamento&ano=&mes=&orgao=&grupo=&credor=&busca=&ordem=data|valor&pagina=
+ * GET /api/expense-notes?estagio=empenho|liquidacao|pagamento&ano=&mes=&orgao=&grupo=&credor=&elemento=&busca=&ordem=data|valor&pagina=
  *
  * Notas de um estágio, com totais, meses e órgãos do recorte. O ano é o da nota do estágio.
  * `exportar=1` devolve o recorte inteiro, até o teto. Só a SEPLAN, somente leitura (R10).
@@ -24,6 +24,7 @@ export async function GET(req: NextRequest) {
       organization: params.get('orgao')?.trim() || null,
       group: parseCreditorGroup(params.get('grupo')),
       creditor: params.get('credor')?.trim() || null,
+      element: parseElement(params.get('elemento')),
       search: params.get('busca')?.trim() ?? '',
       sort: NOTE_SORTS.find((sort) => sort === params.get('ordem')) ?? 'data',
       page: Number(params.get('pagina') ?? '1'),
