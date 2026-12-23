@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { EDGE, type Spot } from './use-launcher-spot';
 
@@ -12,11 +12,11 @@ export interface PanelSize {
 export type PanelEdge = 'left' | 'top' | 'corner';
 
 const STORAGE_KEY = 'otac-ai-assistant-panel-size';
+const MAXIMIZED_KEY = 'otac-ai-assistant-maximized';
 const DEFAULT: PanelSize = { width: 430, height: 640 };
 const EXPANDED: PanelSize = { width: 900, height: 780 };
 /** Com um documento ao lado, a janela cresce para os dois caberem. */
 const WITH_DOCUMENT: PanelSize = { width: 1280, height: 860 };
-const DOCUMENT_EXPANDED: PanelSize = { width: 1800, height: 1300 };
 const MIN: PanelSize = { width: 360, height: 420 };
 /** Folga até as bordas da janela do navegador, dos dois lados. */
 const MARGIN = 48;
@@ -38,8 +38,15 @@ function saved(): PanelSize {
   return DEFAULT;
 }
 
+/** Quase do tamanho da tela: voltar para um tamanho assim pareceria que o botão não fez nada. */
+function fills(size: PanelSize): boolean {
+  const { width, height } = clamp(size);
+  return width >= (window.innerWidth - MARGIN) * 0.9 && height >= (window.innerHeight - MARGIN) * 0.9;
+}
+
 /**
- * Tamanho da janela: puxa pela borda, amplia com um botão e fica guardado no navegador.
+ * Tamanho da janela: puxa pela borda, maximiza com um botão e fica guardado no navegador.
+ * Maximizada, quem dá a medida é a folha de estilo; o tamanho escolhido fica esperando a volta.
  * Ela abre a partir do botão (`spot`) e se afasta dele só o que precisa para caber na tela.
  * Com um documento aberto (`beside`) vale outro tamanho, que não é guardado: ao fechar, volta o anterior.
  */
@@ -58,9 +65,18 @@ export function usePanelSize(spot: Spot, beside: boolean) {
   // Calculado na hora, e não num efeito: a janela muda junto com o que a fez mudar.
   const size = pulled ?? (typeof window === 'undefined' ? wanted : clamp(wanted));
   const [dragging, setDragging] = useState(false);
-  const before = useRef<PanelSize | null>(null);
+  /** `shared` vale só com o documento aberto por cima de uma janela pequena, e por isso não é guardado. */
+  const [filled, setFilled] = useState({ alone: false, shared: false });
+  const maximized = filled.alone || (beside && filled.shared);
 
-  useEffect(() => setAlone(saved()), []);
+  useEffect(() => {
+    setAlone(saved());
+    try {
+      if (window.localStorage.getItem(MAXIMIZED_KEY) === 'yes') setFilled({ alone: true, shared: false });
+    } catch {
+      // sem armazenamento, a janela abre no tamanho normal
+    }
+  }, []);
   useEffect(() => {
     const fit = () => refit((n) => n + 1);
     window.addEventListener('resize', fit);
@@ -93,13 +109,18 @@ export function usePanelSize(spot: Spot, beside: boolean) {
     }
   }, [beside]);
 
-  const [normal, large] = beside ? [WITH_DOCUMENT, DOCUMENT_EXPANDED] : [DEFAULT, EXPANDED];
-  const expanded = wanted.width >= large.width;
+  const normal = beside ? WITH_DOCUMENT : DEFAULT;
 
   function toggle() {
     setHeld(null);
-    if (!expanded && !beside) before.current = wanted;
-    keep(expanded ? ((!beside && before.current) || normal) : large);
+    const next = maximized ? { alone: false, shared: false } : { ...filled, [beside ? 'shared' : 'alone']: true };
+    setFilled(next);
+    try {
+      window.localStorage.setItem(MAXIMIZED_KEY, next.alone ? 'yes' : 'no');
+    } catch {
+      // sem armazenamento, vale até recarregar
+    }
+    if (maximized && fills(wanted)) keep(!beside && !fills(EXPANDED) ? EXPANDED : normal);
   }
 
   /** O canto de baixo à direita fica preso: puxar para a esquerda ou para cima aumenta. */
@@ -142,5 +163,5 @@ export function usePanelSize(spot: Spot, beside: boolean) {
     keep(normal);
   }
 
-  return { size, place: held ?? spot, dragging, expanded, toggle, startDrag, resizeByKey, reset, release: () => setHeld(null) };
+  return { size, place: held ?? spot, dragging, maximized, toggle, startDrag, resizeByKey, reset, release: () => setHeld(null) };
 }

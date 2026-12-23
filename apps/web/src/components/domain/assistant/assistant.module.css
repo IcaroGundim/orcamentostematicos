@@ -51,6 +51,12 @@
   clip-path: inset(calc(100% - 54px - var(--sobra-y)) var(--sobra-x) var(--sobra-y) calc(100% - var(--botao, 54px) - var(--sobra-x)) round 28px 28px 8px 28px);
 }
 .shell[data-open='true'] { visibility: visible; clip-path: inset(0 0 0 0 round 30px 30px 10px 30px); }
+/* Maximizada: a página inteira. O `!important` vence o tamanho puxado pela borda, que fica guardado para a volta. */
+.shell[data-maximized='true'] { --dir: 0px; --baixo: 0px; width: 100% !important; height: 100% !important; max-width: none; max-height: none; }
+.shell[data-maximized='true'][data-open='true'] { clip-path: inset(0 0 0 0 round 0px 0px 0px 0px); }
+.shell[data-maximized='true'] .handle { display: none; }
+/* A página de trás está toda coberta: a barra de rolagem dela sobraria ao lado da janela. */
+:root:has(.shell[data-maximized='true'][data-open='true']) { overflow: hidden; }
 .handle { position: absolute; z-index: 5; touch-action: none; }
 .handle[data-edge='left'] { inset: 40px auto 0 0; width: 10px; cursor: ew-resize; }
 .handle[data-edge='top'] { inset: 0 0 auto 40px; height: 10px; cursor: ns-resize; }
@@ -600,6 +606,50 @@
   .hello { font-size: 31px; margin: 8px 0 26px; }
   .topics { gap: 22px 36px; }
 }
+/*
+ * ── Janela larga ou maximizada: leitura no meio ──
+ * Pergunta, texto, gráfico, fonte e campo dividem a mesma coluna, com letra maior; só a tabela de
+ * muitas colunas passa dela. A medida fica em cada bloco, e não na folha, para a tabela poder sair.
+ */
+@container (min-width: 1100px) {
+  .frame { grid-template-columns: 264px minmax(0, 1fr); }
+  .sheet { --coluna: 780px; }
+  .body { padding: 48px 44px 28px; scrollbar-gutter: stable both-edges; }
+  .sheet .body > :not(.chat), .sheet .chat > :not(.turn), .sheet .turn > :not(.answer), .sheet .answer > * { max-width: var(--coluna); margin-inline: auto; }
+  .sheet .body > .settings { max-width: 980px; }
+  .sheet .body > .guide { max-width: 520px; }
+  .sheet .answer > .visual:has(th:nth-child(6)):not(:has(.chart)) { max-width: 1120px; }
+
+  .turn { padding-bottom: 64px; }
+  .turn:last-child { padding-bottom: 24px; }
+  .turn > h2 { font-size: 27px; line-height: 1.22; letter-spacing: -0.02em; margin-bottom: 18px; }
+  .turn:first-child > h2 { padding-right: 0; }
+  .turn > h2.long { font-size: 19px; line-height: 1.45; letter-spacing: -0.005em; }
+  .turn > .about { font-size: 14.5px; margin-top: -10px; margin-bottom: 18px; }
+  .answer { font-size: 17px; line-height: 1.62; }
+  .answer p, .answer ul, .answer ol { margin-bottom: 16px; text-wrap: pretty; }
+  .answer li { margin-bottom: 8px; padding-left: 4px; }
+  .answer h3 { font-size: 20px; line-height: 1.3; letter-spacing: -0.012em; margin-top: 32px; margin-bottom: 10px; }
+  .answer > :first-child { margin-top: 0; }
+  .answer blockquote { margin-top: 20px; margin-bottom: 20px; padding: 16px 22px; border-radius: 20px; }
+  .answer .visual { margin-top: 26px; margin-bottom: 28px; }
+  .table th, .table td { padding: 12px 16px; }
+  .table th { font-size: 14px; line-height: 1.4; }
+  .table td { font-size: 15.5px; line-height: 1.5; }
+  .answer pre.code { font-size: 14px; }
+  .turn > .report { margin-top: 26px; margin-bottom: 24px; }
+  .meta { font-size: 13.5px; margin-top: 22px; }
+  .work { font-size: 16px; }
+  .stepDetail, .stepResult { font-size: 14.5px; }
+  .swap { margin-bottom: 48px; }
+
+  .pick { padding-inline: max(14px, calc((100% - 860px) / 2)); }
+  .settings > h2 { font-size: 38px; margin-top: 24px; margin-bottom: 30px; }
+  .sheet .hello { font-size: 38px; margin-top: 24px; margin-bottom: 34px; }
+  .topics { gap: 28px 36px; }
+  /* A coluna da conversa cresce com o tamanho de letra escolhido; o campo acompanha. */
+  .ask { width: min(100% - 28px, var(--coluna) * var(--zoom, 1)); margin: 0 auto 18px; padding: 16px 12px 12px 22px; }
+}
 @container (max-width: 799px) {
   .swap { justify-content: center; }
   .swap::before, .swap::after { min-width: 12px; }
@@ -611,6 +661,11 @@
 @container (max-width: 380px) {
   .title { font-size: 14px; }
   .footButton { width: 33px; }
+}
+/* No celular, o botão de enviar cabe na mesma linha do esforço. */
+@container (max-width: 400px) {
+  .tools { column-gap: 8px; }
+  .effort { gap: 8px; }
 }
 /* Sem largura para ícone e nome: nas abas fica o nome; no filtro, o ícone. */
 @container (max-width: 420px) {
@@ -630,7 +685,7 @@
 @media (prefers-reduced-motion: no-preference) {
   /* Abre em três tempos: a casca cresce, a folha sobe, o conteúdo entra. Fecha mais rápido. */
   .shell { transition: clip-path 0.3s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s 0.3s, width 0.36s var(--sai), height 0.36s var(--sai); }
-  .shell[data-open='true'] { transition: clip-path 0.46s var(--sai), visibility 0s, width 0.36s var(--sai), height 0.36s var(--sai); }
+  .shell[data-open='true'] { transition: clip-path 0.46s var(--sai), visibility 0s, width 0.36s var(--sai), height 0.36s var(--sai), right 0.36s var(--sai), bottom 0.36s var(--sai); }
   .shell[data-dragging='true'] { transition: none; }
   .handle::after { transition: opacity 0.15s, border-color 0.15s; }
   .frame { opacity: 0; transition: opacity 0.12s; }

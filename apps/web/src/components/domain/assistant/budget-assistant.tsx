@@ -777,6 +777,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
         data-open={open}
         data-document={beside}
         data-dragging={panel.dragging}
+        data-maximized={panel.maximized}
         inert={!open}
         onKeyDown={(event) => {
           // As setas daqui não podem trocar a aba da página que está atrás.
@@ -893,10 +894,10 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
               type="button"
               className={`${styles.round} ${styles.expand}`}
               onClick={panel.toggle}
-              aria-label={panel.expanded ? 'Diminuir a janela' : 'Ampliar a janela'}
-              title={panel.expanded ? 'Diminuir a janela' : 'Ampliar a janela'}
+              aria-label={panel.maximized ? 'Restaurar o tamanho' : 'Maximizar'}
+              title={panel.maximized ? 'Restaurar o tamanho' : 'Maximizar'}
             >
-              {panel.expanded ? <Minimize2Icon /> : <Maximize2Icon />}
+              {panel.maximized ? <Minimize2Icon /> : <Maximize2Icon />}
             </button>
             <button
               type="button"
@@ -914,6 +915,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
               ref={sheetRef}
               className={`${styles.sheet} ${picking ? styles.picking : ''}`}
               data-dropping={dropping}
+              style={{ '--zoom': zoom } as CSSProperties}
               onDragOver={(event) => {
                 if (!asking || !event.dataTransfer.types.includes('Files')) return;
                 event.preventDefault();
@@ -1032,7 +1034,7 @@ export function BudgetAssistant({ year = null }: BudgetAssistantProps) {
                   </>
                 )}
                 {shown === 'chat' && (
-                  <div style={{ zoom }}>
+                  <div className={styles.chat} style={{ zoom }}>
                     {turns.map((turn, i) => {
                       const notice = noticeBefore(turns, i);
                       return (
