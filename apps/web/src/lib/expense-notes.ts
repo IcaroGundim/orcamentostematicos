@@ -326,24 +326,62 @@ export function isDetailPending(total: number, synced: number | null): boolean {
 
 // ── Credores ─────────────────────────────────────────────────────────────────
 
-/** Uma linha por credor, nome, grupo e órgão, como a consulta agrega. */
+/** Uma linha por credor, nome, grupo, órgão e elemento, como a consulta agrega. */
 export interface CreditorSlice extends NoteTotals {
   creditorKey: string;
   creditorName: string | null;
   creditorGroup: string;
   organizationCode: string;
+  /** Elemento de despesa ("39"): o que foi comprado. */
+  elementCode: string;
   noteCount: number;
   firstYear: number;
   lastYear: number;
+  /** Liquidado e não pago dos empenhos anteriores ao ano de referência. */
+  priorPayable: number;
 }
+
+/**
+ * Entes públicos que o portal classifica como fornecedores, pela raiz do CNPJ. São órgãos,
+ * autarquias e fundações públicas; empresa estatal (Correios, Banco do Brasil) disputa
+ * contrato como as outras e fica com as empresas.
+ */
+const PUBLIC_BODY_ROOTS: ReadonlySet<string> = new Set([
+  '04034484', // Estado do Acre
+  '63602940', // Fundação Hospital Estadual do Acre
+  '07756076', // Acreprevidência
+  '02405085', // Saneacre (ex-Depasa)
+  '01634845', // Saerb
+  '34700153', // Funtac
+  '09061977', // Iapen
+  '03124410', // Fundação Elias Mansour
+  '15449024', // Fapac
+  '00726078', // Fundo estadual de controle ambiental
+]);
+const PUBLIC_BODY_NAME =
+  /^(PREFEITURA|MUNICIPIO D|SECRETARIA |MINISTERIO |TRIBUNAL |UNIVERSIDADE FED|INSTITUTO FEDERAL|JUNTA COMERCIAL|CAMARA MUNICIPAL|POLICIA |DELEGACIA |DEPARTAMENTO ESTADUAL|TESOURO |ANATEL |FUNDO (MUNICIPAL|ESTADUAL|NACIONAL))/;
+
+export function isPublicBody(creditor: { key: string; name: string | null }): boolean {
+  return PUBLIC_BODY_ROOTS.has(creditor.key) || PUBLIC_BODY_NAME.test(normalizeNoteText(creditor.name));
+}
+
+/** Despesa de exercícios anteriores: diz quando se reconheceu, e não o que se comprou. */
+const PRIOR_EXPENSE_ELEMENT = '92';
 
 export interface CreditorSummary extends NoteTotals {
   key: string;
   /** `null` = nome não guardado (pessoa física). */
   name: string | null;
   noteCount: number;
-  /** Liquidado e ainda não pago. */
+  /** Liquidado e ainda não pago dos empenhos do ano de referência. */
   payable: number;
+  /** O mesmo, dos empenhos anteriores a ele. O portal não atualiza todos: não é dívida certa. */
+  priorPayable: number;
+  publicBody: boolean;
+  /** Elemento de maior empenhado, e a parcela dele (0–100). */
+  topElementCode: string;
+  topElementShare: number | null;
+  elementCount: number;
   organizationCount: number;
   topOrganizationCode: string;
   /** Parcela do principal órgão no empenhado (0–100); `null` sem valor. */
@@ -357,8 +395,9 @@ export interface CreditorSummary extends NoteTotals {
  * fornecedor; sem nenhuma, o de maior empenhado entre todas.
  */
 export function foldCreditors(slices: readonly CreditorSlice[]): CreditorSummary[] {
-  interface Entry extends Omit<CreditorSummary, 'payable' | 'organizationCount' | 'topOrganizationCode' | 'topOrganizationShare'> {
+  interface Entry extends Omit<CreditorSummary, 'payable' | 'publicBody' | 'topElementCode' | 'topElementShare' | 'elementCount' | 'organizationCount' | 'topOrganizationCode' | 'topOrganizationShare'> {
     orgs: Map<string, number>;
+    elements: Map<string, number>;
     names: Map<string, { supplier: number; total: number }>;
   }
   const map = new Map<string, Entry>();
@@ -372,9 +411,11 @@ export function foldCreditors(slices: readonly CreditorSlice[]): CreditorSummary
         committed: 0,
         liquidated: 0,
         paid: 0,
+        priorPayable: 0,
         firstYear: slice.firstYear,
         lastYear: slice.lastYear,
         orgs: new Map(),
+        elements: new Map(),
         names: new Map(),
       };
       map.set(slice.creditorKey, entry);
@@ -383,6 +424,8 @@ export function foldCreditors(slices: readonly CreditorSlice[]): CreditorSummary
     entry.committed += slice.committed;
     entry.liquidated += slice.liquidated;
     entry.paid += slice.paid;
+    entry.priorPayable += slice.priorPayable;
+    entry.elements.set(slice.elementCode, (entry.elements.get(slice.elementCode) ?? 0) + slice.committed);
     entry.firstYear = Math.min(entry.firstYear, slice.firstYear);
     entry.lastYear = Math.max(entry.lastYear, slice.lastYear);
     entry.orgs.set(slice.organizationCode, (entry.orgs.get(slice.organizationCode) ?? 0) + slice.committed);
@@ -394,15 +437,24 @@ export function foldCreditors(slices: readonly CreditorSlice[]): CreditorSummary
       entry.names.set(slice.creditorName, weight);
     }
   }
-  return [...map.values()].map(({ orgs, names, ...entry }) => {
+  return [...map.values()].map(({ orgs, elements, names, ...entry }) => {
     const [name] = [...names].sort(
       ([nameA, a], [nameB, b]) => b.supplier - a.supplier || b.total - a.total || nameA.localeCompare(nameB, 'pt-BR'),
     )[0] ?? [null];
     const [topOrganizationCode, topValue] = [...orgs].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]!;
+    // O elemento 92 só aparece quando é o único: ele não diz o que foi comprado.
+    const [topElementCode, topElement] = [...elements].sort(
+      (a, b) =>
+        Number(a[0] === PRIOR_EXPENSE_ELEMENT) - Number(b[0] === PRIOR_EXPENSE_ELEMENT) || b[1] - a[1] || a[0].localeCompare(b[0]),
+    )[0]!;
     return {
       ...entry,
       name,
-      payable: entry.liquidated - entry.paid,
+      publicBody: isPublicBody({ key: entry.key, name }),
+      topElementCode,
+      topElementShare: entry.committed > 0 ? (topElement / entry.committed) * 100 : null,
+      elementCount: elements.size,
+      payable: entry.liquidated - entry.paid - entry.priorPayable,
       organizationCount: orgs.size,
       topOrganizationCode,
       topOrganizationShare: entry.committed > 0 ? (topValue / entry.committed) * 100 : null,
@@ -410,7 +462,7 @@ export function foldCreditors(slices: readonly CreditorSlice[]): CreditorSummary
   });
 }
 
-export const CREDITOR_SORTS = ['paid', 'committed', 'liquidated', 'payable', 'noteCount', 'name'] as const;
+export const CREDITOR_SORTS = ['paid', 'committed', 'liquidated', 'payable', 'priorPayable', 'noteCount', 'name'] as const;
 export type CreditorSort = (typeof CREDITOR_SORTS)[number];
 
 export const PERSON_LABEL = 'Pessoas físicas (nomes não guardados)';
@@ -425,16 +477,18 @@ export interface CreditorTotals extends NoteTotals {
   creditors: number;
   noteCount: number;
   payable: number;
+  priorPayable: number;
 }
 
 export function creditorTotals(list: readonly CreditorSummary[]): CreditorTotals {
-  const totals: CreditorTotals = { creditors: list.length, noteCount: 0, committed: 0, liquidated: 0, paid: 0, payable: 0 };
+  const totals: CreditorTotals = { creditors: list.length, noteCount: 0, committed: 0, liquidated: 0, paid: 0, payable: 0, priorPayable: 0 };
   for (const item of list) {
     totals.noteCount += item.noteCount;
     totals.committed += item.committed;
     totals.liquidated += item.liquidated;
     totals.paid += item.paid;
     totals.payable += item.payable;
+    totals.priorPayable += item.priorPayable;
   }
   return totals;
 }
@@ -603,7 +657,15 @@ export interface CreditorListDto {
   ready: boolean;
   collectedAt: string | null;
   years: number[];
-  scope: { organization: string | null; year: number | null; group: CreditorGroup | null };
+  scope: {
+    organization: string | null;
+    year: number | null;
+    group: CreditorGroup | null;
+    element: string | null;
+    hidePublicBodies: boolean;
+  };
+  /** Ano do "a pagar": o escolhido ou, sem escolha, o mais recente coletado. */
+  payableYear: number | null;
   organizationNames: Record<string, string>;
   /** Totais da busca. */
   totals: CreditorTotals;
@@ -611,9 +673,10 @@ export interface CreditorListDto {
     /** Totais do recorte, sem a busca. */
     overall: CreditorTotals;
     concentration: number | null;
-    top: CreditorSummary[];
     topPayable: CreditorSummary[];
     organizations: CreditorOrganizationRow[];
+    /** Mesma forma dos órgãos; `code` é o elemento de despesa. */
+    elements: CreditorOrganizationRow[];
     byYear: CreditorYearRow[];
   };
   rows: CreditorSummary[];
@@ -625,12 +688,14 @@ export interface CreditorListDto {
 
 export interface CreditorDetailDto {
   creditor: CreditorSummary;
+  payableYear: number;
   /** CNPJs (matriz e filiais) e as grafias do nome, do maior valor ao menor. */
   documents: string[];
   names: string[];
   classes: { name: string; noteCount: number; committed: number }[];
   byYear: CreditorYearRow[];
   organizations: CreditorOrganizationRow[];
+  elements: CreditorOrganizationRow[];
   organizationNames: Record<string, string>;
   /** Fornecedores do TCE-AC com o mesmo nome (chave de `/api/suppliers/detail`). */
   contractSuppliers: { key: string; name: string; contractCount: number; contractValue: number }[];

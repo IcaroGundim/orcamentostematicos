@@ -8,6 +8,7 @@ import {
   formatDocument,
   formatNatureCode,
   isDetailPending,
+  isPublicBody,
   matchContractSuppliers,
   normalizeNoteText,
   normalizePortalNote,
@@ -50,6 +51,8 @@ const slice = (partial: Partial<CreditorSlice>): CreditorSlice => ({
   creditorName: 'ENERGISA ACRE',
   creditorGroup: 'FORNECEDORES',
   organizationCode: '717',
+  elementCode: '39',
+  priorPayable: 0,
   noteCount: 1,
   firstYear: 2026,
   lastYear: 2026,
@@ -157,6 +160,31 @@ describe('credores', () => {
   it('limita a página ao que existe', () => {
     expect(queryCreditors(list, { search: '', sort: 'name', page: 99, pageSize: 1 })).toMatchObject({ page: 2, pageCount: 2, matched: 2 });
     expect(queryCreditors([], { search: '', sort: 'paid', page: 0, pageSize: 1 })).toMatchObject({ page: 1, pageCount: 1 });
+  });
+
+  it('separa o a pagar do ano de referência do saldo de empenhos anteriores', () => {
+    const [item] = foldCreditors([
+      slice({ committed: 100, liquidated: 100, paid: 70 }),
+      slice({ committed: 50, liquidated: 50, paid: 10, priorPayable: 40, firstYear: 2024 }),
+    ]);
+    expect(item).toMatchObject({ payable: 30, priorPayable: 40 });
+    expect(queryCreditors([item!], { search: '', sort: 'priorPayable', page: 1, pageSize: 1 }).totals).toMatchObject({ payable: 30, priorPayable: 40 });
+  });
+
+  it('diz o que o credor mais fornece, sem contar exercícios anteriores', () => {
+    const rows = [slice({ committed: 60, elementCode: '30' }), slice({ committed: 140, elementCode: '92' })];
+    expect(foldCreditors(rows)[0]).toMatchObject({ topElementCode: '30', topElementShare: 30, elementCount: 2 });
+    expect(foldCreditors([rows[1]!])[0]).toMatchObject({ topElementCode: '92', topElementShare: 100 });
+  });
+
+  it('reconhece ente público sem confundir com empresa de nome parecido', () => {
+    const named = (name: string, key = '99999999') => isPublicBody({ key, name });
+    expect(named('FUNDACAO HOSPITAL ESTADUAL DO ACRE-FUNDH', '63602940')).toBe(true);
+    expect(named('PREFEITURA MUN DE RIO BRANCO')).toBe(true);
+    expect(named('TRIBUNAL REGIONAL DO TRABALHO 14ª REGIAO')).toBe(true);
+    for (const company of ['ENERGISA ACRE', 'FUNDACAO GETULIO VARGAS', 'ESTACAO VIP LTDA', 'EMPRESA BRAS DE CORREIOS', 'UNIAO FARMA LTDA']) {
+      expect(named(company)).toBe(false);
+    }
   });
 
   it('mede a concentração pelo pago', () => {

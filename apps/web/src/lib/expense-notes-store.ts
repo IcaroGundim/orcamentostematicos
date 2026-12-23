@@ -36,6 +36,8 @@ import {
 } from '@/lib/expense-notes';
 
 export const NOTES_PAGE_SIZE = 50;
+/** Curta de propósito: o panorama vem logo depois da lista de credores. */
+const CREDITORS_PAGE_SIZE = 15;
 
 // ── Estado da coleta e cache ─────────────────────────────────────────────────
 
@@ -341,12 +343,17 @@ export interface CreditorQuery {
   organization: string | null;
   year: number | null;
   group: CreditorGroup | null;
+  element: string | null;
+  hidePublicBodies: boolean;
   search: string;
   sort: CreditorSort;
   page: number;
 }
 
-const SLICE_COLUMNS = Prisma.sql`"creditorKey", "creditorName", "creditorGroup", "organizationCode",
+const ELEMENT = Prisma.sql`substr(nature, 5, 2)`;
+/** Colunas de `CreditorSlice`, para `GROUP BY 1, 2, 3, 4, 5`. */
+const sliceColumns = (payableYear: number) => Prisma.sql`"creditorKey", "creditorName", "creditorGroup", "organizationCode",
+  ${ELEMENT} AS "elementCode", coalesce(sum(liquidated - paid) FILTER (WHERE year < ${payableYear}), 0)::float8 AS "priorPayable",
   count(*)::int AS "noteCount", min(year) AS "firstYear", max(year) AS "lastYear",
   sum(committed)::float8 AS committed, sum(liquidated)::float8 AS liquidated, sum(paid)::float8 AS paid`;
 
@@ -359,70 +366,93 @@ export async function loadCreditors(query: CreditorQuery): Promise<CreditorListD
       ready: false,
       collectedAt: null,
       years: [],
-      scope: { organization: null, year: null, group: query.group },
+      scope: { organization: null, year: null, group: query.group, element: null, hidePublicBodies: query.hidePublicBodies },
+      payableYear: null,
       organizationNames: {},
       totals: EMPTY_CREDITOR_TOTALS,
-      overview: { overall: EMPTY_CREDITOR_TOTALS, concentration: null, top: [], topPayable: [], organizations: [], byYear: [] },
+      overview: { overall: EMPTY_CREDITOR_TOTALS, concentration: null, topPayable: [], organizations: [], elements: [], byYear: [] },
       rows: [],
       matched: 0,
       page: 1,
-      pageSize: NOTES_PAGE_SIZE,
+      pageSize: CREDITORS_PAGE_SIZE,
       pageCount: 1,
     };
   }
   const { stamp, years } = collection;
   const year = query.year != null && years.includes(query.year) ? query.year : null;
+  const payableYear = year ?? years.at(-1)!;
   const organizationNames = await readOrganizationNames(stamp, year);
   const organization = query.organization && organizationNames[query.organization] ? query.organization : null;
-  const { group } = query;
+  const { group, element, hidePublicBodies } = query;
 
+  // Vale para todos os cortes, como o tipo de credor.
   const byGroup = group ? [Prisma.sql`"creditorGroup" = ${group}`] : [];
+  if (hidePublicBodies) {
+    const publicKeys = await readPublicKeys(stamp);
+    if (publicKeys.length > 0) byGroup.push(Prisma.sql`"creditorKey" NOT IN (${Prisma.join(publicKeys)})`);
+  }
+  const byElement = element ? [Prisma.sql`${ELEMENT} = ${element}`] : [];
   const byYear = year != null ? [Prisma.sql`year = ${year}`] : [];
   const byOrg = organization ? [Prisma.sql`"organizationCode" = ${organization}`] : [];
-  const [creditors, organizations, yearRows] = await Promise.all([
-    cached(stamp, `creditors:${group}:${year}:${organization}`, async () =>
+  const base = `${group}:${hidePublicBodies}`;
+  const [creditors, organizations, elements, yearRows] = await Promise.all([
+    cached(stamp, `creditors:${base}:${year}:${organization}:${element}`, async () =>
       foldCreditors(
         await prisma.$queryRaw<CreditorSlice[]>`
-          SELECT ${SLICE_COLUMNS} FROM "ExpenseNote" ${and([...byGroup, ...byYear, ...byOrg])} GROUP BY 1, 2, 3, 4`,
+          SELECT ${sliceColumns(payableYear)} FROM "ExpenseNote"
+          ${and([...byGroup, ...byYear, ...byOrg, ...byElement])} GROUP BY 1, 2, 3, 4, 5`,
       ),
     ),
-    // Órgãos seguem só o ano, e a série anual só o órgão: cada um é o próprio filtro.
-    cached(stamp, `creditor-orgs:${group}:${year}`, () => readOrganizations([...byGroup, ...byYear])),
-    cached(stamp, `creditor-years:${group}:${organization}`, () => readYears([...byGroup, ...byOrg])),
+    // Cada gráfico ignora o próprio filtro: é a comparação que o clique refina.
+    cached(stamp, `creditor-orgs:${base}:${year}:${element}`, () =>
+      readShares(Prisma.sql`"organizationCode"`, [...byGroup, ...byYear, ...byElement]),
+    ),
+    cached(stamp, `creditor-elements:${base}:${year}:${organization}`, () => readShares(ELEMENT, [...byGroup, ...byYear, ...byOrg])),
+    cached(stamp, `creditor-years:${base}:${organization}:${element}`, () => readYears([...byGroup, ...byOrg, ...byElement])),
   ]);
 
-  const result = queryCreditors(creditors, { ...query, pageSize: NOTES_PAGE_SIZE });
-  const largest = (field: 'paid' | 'payable'): CreditorSummary[] =>
-    creditors
-      .filter((item) => item[field] > 0.005)
-      .sort((a, b) => b[field] - a[field])
-      .slice(0, 10);
+  const result = queryCreditors(creditors, { ...query, pageSize: CREDITORS_PAGE_SIZE });
   return {
     ready: true,
     collectedAt: collection.collectedAt,
     years,
-    scope: { organization, year, group },
+    scope: { organization, year, group, element, hidePublicBodies },
+    payableYear,
     organizationNames,
     totals: result.totals,
     overview: {
       overall: creditorTotals(creditors),
       concentration: creditorConcentration(creditors),
-      top: largest('paid'),
-      topPayable: largest('payable'),
+      topPayable: creditors
+        .filter((item) => item.payable > 0.005)
+        .sort((a, b) => b.payable - a.payable)
+        .slice(0, 10),
       organizations,
+      elements,
       byYear: yearRows,
     },
     rows: result.rows,
     matched: result.matched,
     page: result.page,
-    pageSize: NOTES_PAGE_SIZE,
+    pageSize: CREDITORS_PAGE_SIZE,
     pageCount: result.pageCount,
   };
 }
 
-function readOrganizations(conditions: Prisma.Sql[]) {
+/** Raízes de CNPJ dos entes públicos, pelo nome que o credor tem em todos os anos. */
+function readPublicKeys(stamp: string): Promise<string[]> {
+  return cached(stamp, 'public-keys', async () => {
+    const slices = await prisma.$queryRaw<CreditorSlice[]>`SELECT ${sliceColumns(0)} FROM "ExpenseNote" GROUP BY 1, 2, 3, 4, 5`;
+    return foldCreditors(slices)
+      .filter((item) => item.publicBody)
+      .map((item) => item.key);
+  });
+}
+
+/** Valores por órgão ou por elemento de despesa. */
+function readShares(column: Prisma.Sql, conditions: Prisma.Sql[]) {
   return prisma.$queryRaw<CreditorOrganizationRow[]>`
-    SELECT "organizationCode" AS code, count(*)::int AS "noteCount", count(DISTINCT "creditorKey")::int AS "creditorCount",
+    SELECT ${column} AS code, count(*)::int AS "noteCount", count(DISTINCT "creditorKey")::int AS "creditorCount",
            sum(committed)::float8 AS committed, sum(liquidated)::float8 AS liquidated, sum(paid)::float8 AS paid
     FROM "ExpenseNote" ${and(conditions)} GROUP BY 1 ORDER BY 6 DESC, 1`;
 }
@@ -439,11 +469,13 @@ export async function loadCreditorDetail(key: string): Promise<CreditorDetailDto
   const collection = await readCollection();
   if (!collection) return null;
   const { stamp } = collection;
+  const payableYear = collection.years.at(-1)!;
   const mine = [Prisma.sql`"creditorKey" = ${key}`];
-  const [slices, byYear, organizations, documents, classes, names, contracts] = await Promise.all([
-    prisma.$queryRaw<CreditorSlice[]>`SELECT ${SLICE_COLUMNS} FROM "ExpenseNote" ${and(mine)} GROUP BY 1, 2, 3, 4`,
+  const [slices, byYear, organizations, elements, documents, classes, names, contracts] = await Promise.all([
+    prisma.$queryRaw<CreditorSlice[]>`SELECT ${sliceColumns(payableYear)} FROM "ExpenseNote" ${and(mine)} GROUP BY 1, 2, 3, 4, 5`,
     readYears(mine),
-    readOrganizations(mine),
+    readShares(Prisma.sql`"organizationCode"`, mine),
+    readShares(ELEMENT, mine),
     prisma.$queryRaw<{ document: string }[]>`
       SELECT "creditorDocument" AS document FROM "ExpenseNote"
       WHERE "creditorKey" = ${key} AND "creditorDocument" IS NOT NULL GROUP BY 1 ORDER BY sum(committed) DESC, 1`,
@@ -463,11 +495,13 @@ export async function loadCreditorDetail(key: string): Promise<CreditorDetailDto
   const creditorNames = [...spellings].sort((a, b) => b[1] - a[1]).map(([name]) => name);
   return {
     creditor,
+    payableYear,
     documents: documents.map((row) => row.document),
     names: creditorNames,
     classes,
     byYear,
     organizations,
+    elements,
     organizationNames: Object.fromEntries(
       organizations.flatMap(({ code }) => (names[code] ? [[code, names[code]]] : [])),
     ),

@@ -1178,6 +1178,19 @@ corrente. Regras puras em `expense-notes.ts`; a soma e a paginação são feitas
   pagar). Na lista de empenhos, e em toda a ótica de credores, o ano é o **do empenho**; na de
   liquidações, o da liquidação; na de pagamentos, o do pagamento. O rótulo do seletor diz qual.
   Por isso o pago de um ano muda conforme a lista, e isso não é erro.
+- **A pagar do ano × de anos anteriores.** Na ótica de credores, `payable` é só o saldo dos
+  empenhos do ano de referência (o escolhido ou, sem escolha, o mais recente coletado) e
+  `priorPayable`, o dos anteriores. Os dois não se somam na tela: o saldo antigo aparece como
+  "a confirmar", porque o portal pode não ter registrado o pagamento feito no ano seguinte. O caso
+  que motivou a regra é 2024: 2,2% do liquidado segue sem pagamento, contra 0,1% em 2023 e 0,2%
+  em 2025 (base completa, 2026-12-23). A causa não foi confirmada com a SEFAZ.
+- **O que foi comprado**: o elemento de despesa (5º e 6º dígitos da natureza). O portal devolve o
+  subelemento sempre zerado, então não há detalhe maior. O elemento 92 (exercícios anteriores) só é
+  o principal de um credor quando é o único, porque não diz o que se comprou.
+- **Ente público** (`isPublicBody`): o portal põe Fundação Hospital, Saerb, Acreprevidência e
+  prefeituras entre os fornecedores. São reconhecidos pela raiz do CNPJ (lista fechada, para os do
+  Estado) ou pelo começo do nome. Estatais que disputam contrato (Correios, bancos) e serviços
+  sociais autônomos (Pró-Saúde) ficam com as empresas. Ente novo do Estado entra na lista à mão.
 - **Cobertura**: Executivo, Ministério Público e Defensoria. ALEAC, TCE e TJAC **não**
   publicam as notas no portal, então os totais ficam abaixo dos do QDD. As abas avisam.
 - **Credor** (`creditorKey`): a raiz do CNPJ (8 dígitos), que junta matriz e filiais. O nome
@@ -1661,11 +1674,15 @@ Aba `Notas`, só da SEPLAN, `memo` + `forceMount`, com a primeira consulta só a
 Conteúdo da aba `Fornecedores`. Alterna duas óticas: **Notas** (principal) e **Contratos
 (TCE-AC)** (a `SupplierPanel`). Sem notas coletadas, abre em Contratos e diz por quê.
 
-- **Régua**: credores · empenhado · liquidado · pago · a pagar · concentração nos 10 maiores
-  (pelo pago).
-- **Tabela** de credores logo abaixo da régua, e o **panorama** depois dela: quem mais recebeu,
-  quem mais tem a receber, órgãos e anos do empenho (os dois últimos recortam a aba).
-- Clicar num credor abre o perfil: valores por ano e por órgão, as notas dele (com
+- **Régua**: credores · empenhado · liquidado · pago · a pagar do ano de referência (com o saldo
+  de anos anteriores na linha de baixo, a confirmar) · concentração nos 10 maiores (pelo pago).
+- **Tabela** de credores logo abaixo da régua, com 15 por página para o **panorama** não ficar
+  escondido depois dela: o que foi comprado, quem mais tem a receber (só o ano de referência),
+  órgãos e anos do empenho. Elementos, órgãos e anos recortam a aba, e cada um ignora o próprio
+  filtro. Não há gráfico de "quem mais recebeu": seria a própria tabela, que abre nessa ordem.
+- Entes públicos aparecem identificados na linha e podem ser ocultados; a opção vale para a
+  tabela, a régua e o panorama.
+- Clicar num credor abre o perfil: valores por elemento, por ano e por órgão, as notas dele (com
   a mesma sequência da aba Notas) e, no fim, os contratos ligados pelo nome.
 
 ## 8. Coleta da folha — job

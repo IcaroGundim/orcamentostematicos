@@ -4,6 +4,7 @@ import { memo, useEffect, useId, useRef, useState } from 'react';
 import { SearchIcon } from 'lucide-react';
 import { SearchableCombobox } from '@/components/domain/searchable-combobox';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatMoney } from '@/lib/api';
@@ -22,6 +23,7 @@ import {
   type NoteListDto,
   type NoteStage,
 } from '@/lib/expense-notes';
+import { expenseElementName } from '@/lib/expense-nature';
 import { compactMoney, formatPercent } from '@/lib/number-format';
 import { todayInRioBranco } from '@/lib/procurement';
 import { readableName } from '@/lib/readable-name';
@@ -61,13 +63,18 @@ const SORT_OPTIONS: { value: CreditorSort; label: string }[] = [
   { value: 'paid', label: 'Valor pago' },
   { value: 'committed', label: 'Valor empenhado' },
   { value: 'liquidated', label: 'Valor liquidado' },
-  { value: 'payable', label: 'Valor a pagar' },
+  { value: 'payable', label: 'A pagar do ano' },
+  { value: 'priorPayable', label: 'A pagar de anos anteriores' },
   { value: 'noteCount', label: 'Nº de empenhos' },
   { value: 'name', label: 'Nome' },
 ];
 
 const CENT = 0.005;
 const labelClassName = 'block text-xs font-medium text-[#4a504b]';
+
+/** O portal nem sempre registra o pagamento feito depois do ano do empenho (contrato, seção 6.12). */
+const PRIOR_PAYABLE_HINT =
+  'Liquidado e sem pagamento no portal, de empenhos de anos anteriores. O portal pode não ter registrado o pagamento: confirme no SICAF antes de tratar como dívida.';
 
 const yearSpan = (first: number, last: number) => (first === last ? String(first) : `${first} a ${last}`);
 
@@ -96,25 +103,28 @@ function yearColumns(rows: CreditorYearRow[], selected?: number | null, onSelect
   }));
 }
 
-function creditorBars(rows: CreditorSummary[], field: 'paid' | 'payable', names: Record<string, string>): RankItem[] {
+function payableBars(rows: CreditorSummary[], names: Record<string, string>): RankItem[] {
   return rows.map((row) => ({
     key: row.key,
     label: creditorLabel(row),
-    value: row[field],
+    value: row.payable,
     sub: `Principal órgão: ${orgLabel(row.topOrganizationCode, names).acronym}`,
     tooltipRows: stageRows(row),
   }));
 }
 
-/** Órgãos pelo pago; o clique recorta a aba e, de novo, desfaz. */
-function OrganizationBars({
+/** Órgãos ou elementos pelo pago; o clique recorta a aba e, de novo, desfaz. */
+function ShareBars({
   rows,
-  names,
+  describe,
+  noun,
   selected,
   onSelect,
 }: {
   rows: CreditorOrganizationRow[];
-  names: Record<string, string>;
+  /** Nome curto da barra e nome completo, para a dica. */
+  describe: (code: string) => { short: string; full: string };
+  noun: { one: string; many: string };
   selected: string;
   onSelect: (code: string) => void;
 }) {
@@ -125,14 +135,14 @@ function OrganizationBars({
     <div>
       <div className={cn('grid gap-1', showAll && 'max-h-[26rem] overflow-y-auto pr-1')}>
         {(showAll ? rows : rows.slice(0, 10)).map((row) => {
-          const label = orgLabel(row.code, names);
+          const label = describe(row.code);
           const active = selected === row.code;
           return (
             <button
               key={row.code}
               type="button"
               aria-pressed={active}
-              title={`${label.name}. Empenhado ${formatMoney(row.committed)}, pago ${formatMoney(row.paid)}. Clique para ${active ? 'tirar o filtro' : 'ver só este órgão'}.`}
+              title={`${label.full}. Empenhado ${formatMoney(row.committed)}, pago ${formatMoney(row.paid)}. Clique para ${active ? 'tirar o filtro' : `ver só este ${noun.one}`}.`}
               onClick={() => onSelect(active ? '' : row.code)}
               className={cn(
                 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1 px-1.5 py-1 text-left text-sm hover:bg-[#f5f6f2]',
@@ -140,7 +150,7 @@ function OrganizationBars({
               )}
             >
               <span className="truncate">
-                <span className="font-medium">{label.acronym}</span>
+                <span className="font-medium">{label.short}</span>
                 <span className="text-[#5a605b]"> · {countLabel(row.creditorCount, 'credor', 'credores')}</span>
               </span>
               <span className="whitespace-nowrap text-[#4a504b] tabular-nums">{compactMoney(row.paid)}</span>
@@ -159,12 +169,27 @@ function OrganizationBars({
       </div>
       {rows.length > 10 ? (
         <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-3 text-[13px] text-marca-escura hover:underline">
-          {showAll ? 'Mostrar só os 10 maiores' : `Mostrar todos os ${rows.length} órgãos`}
+          {showAll ? 'Mostrar só os 10 maiores' : `Mostrar todos os ${rows.length} ${noun.many}`}
         </button>
       ) : null}
     </div>
   );
 }
+
+/** Nomes curtos dos elementos mais comuns em fornecedores; o oficial fica na dica. */
+const SHORT_ELEMENTS: Record<string, string> = {
+  '32': 'Material para distribuição gratuita',
+  '33': 'Passagens e locomoção',
+  '34': 'Terceirização de pessoal',
+  '36': 'Serviços de pessoa física',
+  '37': 'Locação de mão de obra',
+  '39': 'Serviços de pessoa jurídica',
+  '40': 'Tecnologia da informação',
+  '52': 'Equipamentos',
+  '92': 'Exercícios anteriores',
+};
+const elementName = (code: string) => SHORT_ELEMENTS[code] ?? expenseElementName(code);
+const describeElement = (code: string) => ({ short: elementName(code), full: expenseElementName(code) });
 
 // ── Perfil de um credor ──────────────────────────────────────────────────────
 
@@ -333,6 +358,7 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
           </h2>
           {data ? (
             <p className="text-sm text-[#4a504b]">
+              {creditor?.publicBody ? 'Ente público. ' : ''}
               {data.documents.length > 0
                 ? `CNPJ ${data.documents.slice(0, 3).map(formatDocument).join(', ')}${data.documents.length > 3 ? ` e mais ${data.documents.length - 3}` : ''}. `
                 : ''}
@@ -382,7 +408,12 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
                 value: formatMoney(creditor.paid),
                 detail: creditor.committed > CENT ? `${formatPercent((creditor.paid / creditor.committed) * 100)} do empenhado` : null,
               },
-              { label: 'A pagar', value: formatMoney(creditor.payable), detail: 'liquidado e ainda não pago' },
+              {
+                label: `A pagar de ${data.payableYear}`,
+                value: formatMoney(creditor.payable),
+                detail: creditor.priorPayable > CENT ? `mais ${formatMoney(creditor.priorPayable)} de anos anteriores, a confirmar` : 'liquidado e ainda não pago',
+                title: creditor.priorPayable > CENT ? PRIOR_PAYABLE_HINT : undefined,
+              },
               {
                 label: 'Principal órgão',
                 value: orgLabel(creditor.topOrganizationCode, names).acronym,
@@ -392,7 +423,7 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
                     : countLabel(creditor.organizationCount, 'órgão', 'órgãos'),
               },
             ].map((fact) => (
-              <div key={fact.label} className="min-w-0">
+              <div key={fact.label} className="min-w-0" title={fact.title}>
                 <dt>
                   <MicroLabel>{fact.label}</MicroLabel>
                 </dt>
@@ -403,9 +434,29 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
           </dl>
 
           <div className="grid gap-x-10 gap-y-8 min-[1180px]:grid-cols-2">
-            <VizBlock title="Pago por ano do empenho" summary="Cada coluna é o que já foi pago dos empenhos daquele ano, mesmo que o pagamento tenha saído depois.">
-              <ColumnChart items={yearColumns(data.byYear)} color={STAGE_COLORS.paid} height="h-40" />
-            </VizBlock>
+            <div className="space-y-8">
+              <VizBlock
+                title="O que foi comprado"
+                summary={
+                  data.elements.length > 5
+                    ? `Pago por elemento de despesa: os 5 maiores, entre ${data.elements.length}.`
+                    : 'Pago por elemento de despesa.'
+                }
+              >
+                <HorizontalBarList
+                  color={STAGE_COLORS.paid}
+                  rows={data.elements.slice(0, 5).map((row) => ({
+                    key: row.code,
+                    label: elementName(row.code),
+                    value: row.paid,
+                    tooltipRows: [...stageRows(row), { label: 'Empenhos', value: row.noteCount.toLocaleString('pt-BR') }],
+                  }))}
+                />
+              </VizBlock>
+              <VizBlock title="Pago por ano do empenho" summary="Cada coluna é o que já foi pago dos empenhos daquele ano, mesmo que o pagamento tenha saído depois.">
+                <ColumnChart items={yearColumns(data.byYear)} color={STAGE_COLORS.paid} height="h-40" />
+              </VizBlock>
+            </div>
             <VizBlock
               title="Pago por órgão"
               summary={
@@ -449,12 +500,17 @@ function CreditorTable({
   onOpen: (creditor: SelectedCreditor) => void;
 }) {
   const names = data.organizationNames;
+  // Com um ano escolhido, todo o saldo é dele.
+  const showPrior = data.scope.year == null && data.years.length > 1;
   return (
     <div className={cn('overflow-x-auto border border-[#e1e3dd]', refreshing && 'opacity-60')}>
-      <table className="w-full min-w-[66rem] border-collapse text-left text-[13px]">
+      <table className="w-full min-w-[78rem] border-collapse text-left text-[13px]">
         <thead>
           <tr className="border-b border-[#e1e3dd] bg-[#f5f6f2] text-[11px] font-semibold uppercase tracking-wide text-[#5a605b]">
             <th className="px-3 py-2.5">Credor</th>
+            <th className="px-3 py-2.5" title="Elemento de despesa com mais valor empenhado para o credor, no recorte">
+              O que mais fornece
+            </th>
             <th className="px-3 py-2.5" title="Órgão com mais valor empenhado para o credor, no recorte">
               Principal órgão
             </th>
@@ -462,10 +518,14 @@ function CreditorTable({
             <th className="px-3 py-2.5 text-right">Empenhado</th>
             <th className="px-3 py-2.5 text-right">Liquidado</th>
             <th className="px-3 py-2.5 text-right">Pago</th>
-            <th className="px-3 py-2.5 text-right" title="Liquidado e ainda não pago">
-              A pagar
+            <th className="px-3 py-2.5 text-right" title={`Liquidado e ainda não pago, dos empenhos de ${data.payableYear}`}>
+              A pagar de {data.payableYear}
             </th>
-            <th className="px-3 py-2.5 text-right">Anos</th>
+            {showPrior ? (
+              <th className="px-3 py-2.5 text-right" title={PRIOR_PAYABLE_HINT}>
+                A pagar de anos anteriores
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody className="divide-y divide-[#ecede8]">
@@ -479,25 +539,43 @@ function CreditorTable({
                   <button type="button" className="text-left font-medium text-marca-escura hover:underline">
                     {label}
                   </button>
+                  {row.publicBody ? <div className="text-[12px] text-[#5a605b]">Ente público</div> : null}
+                </td>
+                <td className="max-w-[15rem] px-3 py-2.5" title={expenseElementName(row.topElementCode)}>
+                  <div className="truncate">{elementName(row.topElementCode)}</div>
+                  {row.elementCount > 1 && row.topElementShare != null ? (
+                    <div className="text-[12px] text-[#5a605b] tabular-nums">
+                      {formatPercent(row.topElementShare)}, entre {row.elementCount} elementos
+                    </div>
+                  ) : null}
                 </td>
                 <td className="max-w-[14rem] px-3 py-2.5" title={org.name}>
                   <div className="truncate">{org.acronym}</div>
                   {row.organizationCount > 1 && row.topOrganizationShare != null ? (
-                    <div className="text-[12px] text-[#5a605b] tabular-nums">
+                    <div className="whitespace-nowrap text-[12px] text-[#5a605b] tabular-nums">
                       {formatPercent(row.topOrganizationShare)}, entre {row.organizationCount} órgãos
                     </div>
                   ) : null}
                 </td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{row.noteCount.toLocaleString('pt-BR')}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                  {row.noteCount.toLocaleString('pt-BR')}
+                  {data.scope.year == null ? (
+                    <div className="text-[12px] text-[#5a605b]">
+                      {row.firstYear === row.lastYear ? row.firstYear : `${row.firstYear}–${row.lastYear}`}
+                    </div>
+                  ) : null}
+                </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{formatMoney(row.committed)}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{formatMoney(row.liquidated)}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums">{formatMoney(row.paid)}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                   {row.payable > CENT ? formatMoney(row.payable) : '—'}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
-                  {row.firstYear === row.lastYear ? row.firstYear : `${row.firstYear}–${row.lastYear}`}
-                </td>
+                {showPrior ? (
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right text-[#5a605b] tabular-nums">
+                    {row.priorPayable > CENT ? formatMoney(row.priorPayable) : '—'}
+                  </td>
+                ) : null}
               </tr>
             );
           })}
@@ -533,10 +611,20 @@ export const CreditorPanel = memo(function CreditorPanel({
   const [organization, setOrganization] = useState('');
   const [year, setYear] = useState('');
   const [group, setGroup] = useState('FORNECEDORES');
+  const [element, setElement] = useState('');
+  const [hidePublicBodies, setHidePublicBodies] = useState(false);
   const [sort, setSort] = useState<CreditorSort>('paid');
   const id = useId();
 
-  const scope = new URLSearchParams({ orgao: organization, ano: year, grupo: group, busca: settledSearch, ordem: sort }).toString();
+  const scope = new URLSearchParams({
+    orgao: organization,
+    ano: year,
+    grupo: group,
+    elemento: element,
+    sem_entes: hidePublicBodies ? '1' : '',
+    busca: settledSearch,
+    ordem: sort,
+  }).toString();
   const [pageOf, setPageOf] = useState<{ scope: string; page: number } | null>(null);
   const page = pageOf?.scope === scope ? pageOf.page : 1;
   const { data, error, refreshing, reload } = useRemote<CreditorListDto>(started ? `/creditors?${scope}&pagina=${page}` : null);
@@ -628,7 +716,9 @@ export const CreditorPanel = memo(function CreditorPanel({
   const { totals, overview, organizationNames: names } = data;
   const range = data.years.length > 1 ? `${data.years[0]} a ${data.years.at(-1)}` : String(data.years[0]);
   const scopeOrg = data.scope.organization ? orgLabel(data.scope.organization, names).acronym : null;
-  const scopeLabel = `${scopeOrg ?? 'todos os órgãos'}, ${data.scope.year != null ? `empenhos de ${data.scope.year}` : `empenhos de ${range}`}`;
+  const scopeLabel = `${scopeOrg ?? 'todos os órgãos'}, ${data.scope.year != null ? `empenhos de ${data.scope.year}` : `empenhos de ${range}`}${data.scope.element ? `, ${elementName(data.scope.element).toLowerCase()}` : ''}${data.scope.hidePublicBodies ? ', sem entes públicos' : ''}`;
+  const latestYear = data.years.at(-1);
+  const oldYear = data.scope.year != null && data.scope.year !== latestYear;
   const searching = settledSearch !== '';
   const bestYear = overview.byYear.reduce<CreditorYearRow | null>((best, row) => (!best || row.paid > best.paid ? row : best), null);
   const share = (value: number) => (totals.committed > CENT ? `${formatPercent((value / totals.committed) * 100)} do empenhado` : 'sem empenho');
@@ -645,6 +735,13 @@ export const CreditorPanel = memo(function CreditorPanel({
   if (organization && !organizationItems.some((item) => item.value === organization)) {
     organizationItems.push({ value: organization, label: orgLabel(organization, names).acronym });
   }
+  const elementItems = [
+    { value: '', label: 'Tudo' },
+    ...overview.elements.map((row) => ({ value: row.code, label: elementName(row.code) })),
+  ];
+  if (element && !elementItems.some((item) => item.value === element)) {
+    elementItems.push({ value: element, label: elementName(element) });
+  }
 
   return (
     <div className="pb-12">
@@ -652,7 +749,7 @@ export const CreditorPanel = memo(function CreditorPanel({
       <section
         aria-label="Filtros de credores"
         className={cn(
-          'orcamento-filters grid items-end gap-x-4 gap-y-3 border-b border-[#e1e3dd] py-3.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,0.7fr)_minmax(0,1.2fr)_minmax(0,0.9fr)]',
+          'orcamento-filters grid items-end gap-x-4 gap-y-3 border-b border-[#e1e3dd] py-3.5 sm:grid-cols-2 lg:grid-cols-3 min-[85rem]:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1.2fr)_minmax(0,1fr)]',
           pagePadding,
         )}
       >
@@ -682,6 +779,19 @@ export const CreditorPanel = memo(function CreditorPanel({
             onChange={setOrganization}
             placeholder="Todos os órgãos"
             items={organizationItems}
+          />
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <label htmlFor={`${id}-element`} className={labelClassName}>
+            O que foi comprado
+          </label>
+          <SearchableCombobox
+            inputId={`${id}-element`}
+            ariaLabel="O que foi comprado"
+            value={element}
+            onChange={setElement}
+            placeholder="Tudo"
+            items={elementItems}
           />
         </div>
         <div className="min-w-0 space-y-1.5">
@@ -726,6 +836,10 @@ export const CreditorPanel = memo(function CreditorPanel({
             items={SORT_OPTIONS}
           />
         </div>
+        <label className="col-span-full flex w-fit cursor-pointer items-center gap-2 text-[13px] text-[#4a504b]">
+          <Checkbox checked={hidePublicBodies} onCheckedChange={(checked) => setHidePublicBodies(checked === true)} />
+          Ocultar entes públicos (autarquias, fundações do Estado, prefeituras)
+        </label>
       </section>
 
       <section
@@ -755,12 +869,23 @@ export const CreditorPanel = memo(function CreditorPanel({
           detail={share(totals.paid)}
           title="O que já foi pago dos empenhos do recorte, mesmo que o pagamento tenha saído em outro ano."
         />
-        <KpiCell label="A pagar" value={formatMoney(totals.payable)} detail="liquidado e ainda não pago" />
+        <KpiCell
+          label={`A pagar de ${data.payableYear}`}
+          value={formatMoney(totals.payable)}
+          detail={
+            oldYear
+              ? 'sem pagamento no portal, a confirmar'
+              : totals.priorPayable > CENT
+                ? `mais ${formatMoney(totals.priorPayable)} de anos anteriores, a confirmar`
+                : 'liquidado e ainda não pago'
+          }
+          title={oldYear || totals.priorPayable > CENT ? PRIOR_PAYABLE_HINT : 'Liquidado e ainda não pago.'}
+        />
         <KpiCell
           label="Concentração"
           value={overview.concentration != null ? formatPercent(overview.concentration) : '—'}
           detail="do pago ficou com os 10 maiores"
-          title="Calculada sobre o recorte de órgão, ano e tipo de credor, sem a busca."
+          title="Calculada sobre o recorte dos filtros, sem a busca."
         />
       </section>
 
@@ -805,39 +930,30 @@ export const CreditorPanel = memo(function CreditorPanel({
         aria-label="Panorama dos credores"
         className={cn('grid gap-x-10 gap-y-8 pt-8 min-[1180px]:grid-cols-2', pagePadding, refreshing && 'opacity-60')}
       >
-        <VizBlock
-          title="Quem mais recebeu"
-          summary={
-            overview.top[0] ? (
-              <>
-                O maior é <b>{creditorLabel(overview.top[0])}</b>, com <b>{compactMoney(overview.top[0].paid)}</b> pagos.
-              </>
-            ) : (
-              'Nenhum pagamento no recorte.'
-            )
-          }
-        >
-          {overview.top.length > 0 ? (
-            <HorizontalBarList rows={creditorBars(overview.top, 'paid', names)} color={STAGE_COLORS.paid} />
-          ) : (
-            <VizEmpty>Nenhum pagamento no recorte.</VizEmpty>
-          )}
+        <VizBlock title="O que foi comprado" summary="Pago por elemento de despesa. Clique num elemento para recortar a aba.">
+          <ShareBars
+            rows={overview.elements}
+            describe={describeElement}
+            noun={{ one: 'elemento', many: 'elementos' }}
+            selected={element}
+            onSelect={setElement}
+          />
         </VizBlock>
         <VizBlock
           title="Quem mais tem a receber"
           summary={
             overview.topPayable[0] ? (
               <>
-                Valor liquidado e ainda não pago. O maior saldo é de <b>{creditorLabel(overview.topPayable[0])}</b>, com{' '}
+                Liquidado e ainda não pago dos empenhos de <b>{data.payableYear}</b>. O maior saldo é de <b>{creditorLabel(overview.topPayable[0])}</b>, com{' '}
                 <b>{compactMoney(overview.topPayable[0].payable)}</b>.
               </>
             ) : (
-              'Tudo o que foi liquidado já foi pago.'
+              `Tudo o que foi liquidado dos empenhos de ${data.payableYear} já foi pago.`
             )
           }
         >
           {overview.topPayable.length > 0 ? (
-            <HorizontalBarList rows={creditorBars(overview.topPayable, 'payable', names)} color={STAGE_COLORS.liquidated} />
+            <HorizontalBarList rows={payableBars(overview.topPayable, names)} color={STAGE_COLORS.liquidated} />
           ) : (
             <VizEmpty>Nenhum valor a pagar no recorte.</VizEmpty>
           )}
@@ -857,7 +973,16 @@ export const CreditorPanel = memo(function CreditorPanel({
             </>
           }
         >
-          <OrganizationBars rows={overview.organizations} names={names} selected={organization} onSelect={setOrganization} />
+          <ShareBars
+            rows={overview.organizations}
+            describe={(code) => {
+              const label = orgLabel(code, names);
+              return { short: label.acronym, full: label.name };
+            }}
+            noun={{ one: 'órgão', many: 'órgãos' }}
+            selected={organization}
+            onSelect={setOrganization}
+          />
         </VizBlock>
         <VizBlock
           title="Pago por ano do empenho"
