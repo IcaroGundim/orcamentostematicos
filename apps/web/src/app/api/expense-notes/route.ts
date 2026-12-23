@@ -4,7 +4,7 @@ import { NOTE_SORTS, NOTE_STAGES } from '@/lib/expense-notes';
 import { loadNotes, parseCreditorGroup, parseElement } from '@/lib/expense-notes-store';
 
 /**
- * GET /api/expense-notes?estagio=empenho|liquidacao|pagamento&ano=&mes=&orgao=&grupo=&credor=&elemento=&busca=&ordem=data|valor&pagina=
+ * GET /api/expense-notes?estagio=empenho|liquidacao|pagamento&ano=&mes=&orgao=&grupo=&credor=&ano_empenho=&elemento=&busca=&ordem=data|valor&pagina=
  *
  * Notas de um estágio, com totais, meses e órgãos do recorte. O ano é o da nota do estágio.
  * `exportar=1` devolve o recorte inteiro, até o teto. Só a SEPLAN, somente leitura (R10).
@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
     await loadNotes({
       stage: NOTE_STAGES.find((stage) => stage === params.get('estagio')) ?? 'empenho',
       year: Number(params.get('ano')) || null,
+      commitmentYear: Number(params.get('ano_empenho')) || null,
       month: Number.isInteger(month) && month >= 1 && month <= 12 ? month : null,
       organization: params.get('orgao')?.trim() || null,
       group: parseCreditorGroup(params.get('grupo')),

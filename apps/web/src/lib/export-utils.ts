@@ -10,14 +10,21 @@ export function todayStamp(): string {
 /** Escapa uma célula para CSV e impede que texto seja interpretado como fórmula. */
 export function escapeCsvCell(value: string | number | null | undefined): string {
   if (value == null) return '';
-  // Preserva números reais, inclusive negativos. Apenas texto não confiável é neutralizado.
-  const str = typeof value === 'string' && /^\s*[=+\-@]/u.test(value)
+  // Preserva números reais, inclusive negativos e os já escritos com vírgula (`csvMoney`).
+  // Apenas texto não confiável é neutralizado.
+  const str = typeof value === 'string' && /^\s*[=+\-@]/u.test(value) && !/^-\d+(,\d+)?$/u.test(value)
     ? `'${value}`
     : String(value);
   if (/[";\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
+}
+
+/** Valor em reais para o CSV: vírgula decimal, sem milhar e sem "-0,00" de arredondamento. */
+export function csvMoney(value: number): string {
+  const text = value.toFixed(2).replace('.', ',');
+  return text === '-0,00' ? '0,00' : text;
 }
 
 /** Dispara o download de um Blob com o nome de arquivo informado. */

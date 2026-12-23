@@ -9,13 +9,13 @@ import {
   SearchIcon,
   SettingsIcon,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PayrollPanel, type PayrollDto } from '@/components/domain/payroll-panel';
 import { ProcurementPanel } from '@/components/domain/procurement-panel';
 import { RevenuePanel } from '@/components/domain/revenue-panel';
-import { CreditorPanel, type SelectedCreditor } from '@/components/domain/creditor-panel';
+import { CreditorPanel } from '@/components/domain/creditor-panel';
 import { ExpenseNotesPanel } from '@/components/domain/expense-notes-panel';
 import { BudgetCreditsPanel } from '@/components/domain/budget-credits-panel';
 import type {
@@ -98,6 +98,7 @@ import { exerciseQuery, resolveLoadedYearMismatch, useExercise } from '@/lib/use
 import { payrollHeadcountForQddScope } from '@/lib/payroll-scope';
 import { decodeProcurementDto, type ProcurementDto, type ProcurementWireDto } from '@/lib/procurement';
 import type { RevenueDto } from '@/lib/revenue';
+import { SUPPLIERS_TAB, SUPPLIER_PARAMS, writeUrlParams } from '@/lib/url-params';
 import { cn } from '@/lib/utils';
 import type { BudgetAction, Metadata, Organization } from '@/types/domain';
 
@@ -431,7 +432,9 @@ function OrcamentoPageContent() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [view, setView] = useState<ViewId>('geral');
-  const [contentView, setContentView] = useState<ContentView>('actions');
+  /** Aba aberta, menos Fornecedores, que mora na URL (`?aba=fornecedores`) para ter link direto. */
+  const [tab, setTab] = useState<ContentView>('actions');
+  const searchParams = useSearchParams();
   const [payroll, setPayroll] = useState<PayrollDto | null>(null);
   /** Um resumo por ano coletado (série desde 2016); `undefined` = carregando. */
   const [revenue, setRevenue] = useState<RevenueDto[] | undefined>(undefined);
@@ -589,6 +592,33 @@ function OrcamentoPageContent() {
 
   const isSeplan = session?.user.role === 'SEPLAN_ADMIN';
   const contentViews = isSeplan ? CONTENT_VIEWS : VIEWER_CONTENT_VIEWS;
+  const contentView: ContentView = isSeplan && searchParams.get('aba') === SUPPLIERS_TAB ? 'suppliers' : tab;
+  // Tela estreita ou link direto: a aba aberta fica à vista na faixa que rola de lado.
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !active) return;
+    const bounds = strip.getBoundingClientRect();
+    const box = active.getBoundingClientRect();
+    if (box.right > bounds.right) strip.scrollLeft += box.right - bounds.right;
+    else if (box.left < bounds.left) strip.scrollLeft -= bounds.left - box.left;
+  }, [contentView]);
+  /** Credor aberto ao sair de Fornecedores, para a volta à aba reencontrá-lo. */
+  const leftCreditorRef = useRef<{ credor: string | null; ano_credor: string | null }>({ credor: null, ano_credor: null });
+  const setContentView = useCallback((next: ContentView) => {
+    const params = new URLSearchParams(window.location.search);
+    const onSuppliers = params.get('aba') === SUPPLIERS_TAB;
+    if (next === 'suppliers') {
+      if (!onSuppliers) writeUrlParams({ aba: SUPPLIERS_TAB, ...leftCreditorRef.current });
+      return;
+    }
+    if (onSuppliers) {
+      leftCreditorRef.current = { credor: params.get('credor'), ano_credor: params.get('ano_credor') };
+      writeUrlParams(Object.fromEntries(SUPPLIER_PARAMS.map((name) => [name, null])));
+    }
+    setTab(next);
+  }, []);
 
   // Replica a transição lateral de "Informações Gerais". Campos e controles de
   // seleção preservam as setas para sua própria navegação.
@@ -611,18 +641,16 @@ function OrcamentoPageContent() {
       ) {
         return;
       }
-      setContentView((current) => {
-        const index = contentViews.findIndex((item) => item.id === current);
-        const nextIndex =
-          event.key === 'ArrowLeft'
-            ? Math.max(0, index - 1)
-            : Math.min(contentViews.length - 1, index + 1);
-        return contentViews[nextIndex]?.id ?? current;
-      });
+      const index = contentViews.findIndex((item) => item.id === contentView);
+      const nextIndex =
+        event.key === 'ArrowLeft'
+          ? Math.max(0, index - 1)
+          : Math.min(contentViews.length - 1, index + 1);
+      setContentView(contentViews[nextIndex]?.id ?? contentView);
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [contentViews]);
+  }, [contentViews, contentView, setContentView]);
 
   function signOut() {
     if (isSigningOut) return;
@@ -1049,14 +1077,12 @@ function OrcamentoPageContent() {
       setSourceFilter(allValue);
       setContentView('fiscal');
     },
-    [],
+    [setContentView],
   );
 
-  // O credor aberto mora aqui porque duas abas o abrem: Fornecedores e Notas.
-  const [selectedCreditor, setSelectedCreditor] = useState<SelectedCreditor | null>(null);
-  const openCreditor = useCallback((creditor: SelectedCreditor) => {
-    setSelectedCreditor(creditor);
-    setContentView('suppliers');
+  // Da aba Notas para o perfil do credor: entrada nova no histórico, e o Voltar retorna às notas.
+  const openCreditor = useCallback((creditor: { key: string }) => {
+    writeUrlParams({ aba: SUPPLIERS_TAB, credor: creditor.key, ano_credor: null }, 'push');
   }, []);
 
   if (!session) return null;
@@ -1324,7 +1350,10 @@ function OrcamentoPageContent() {
           a borda da faixa fica no contêiner (não nos botões), senão o 1px vazado vira
           barra de rolagem vertical. A barra horizontal das telas estreitas fica oculta.
         */}
-        <div className="-mb-px flex min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div
+          ref={tabStripRef}
+          className="-mb-px flex min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           <div role="tablist" aria-label="Visualizações da execução" className="flex shrink-0 gap-8">
             {contentViews.map((item) => {
               const active = contentView === item.id;
@@ -1359,18 +1388,14 @@ function OrcamentoPageContent() {
             })}
           </div>
         </div>
-        {/* Some sem tirar o lugar: as abas não mudam de posição ao trocar de visão. */}
-        <div
-          className={cn('ml-auto hidden shrink-0 items-baseline gap-4 pb-[15px] sm:flex', isExecutiveView && 'invisible')}
-          aria-hidden={isExecutiveView}
-        >
+        {/* Sai por inteiro nas visões que não o usam: as abas ficam à esquerda e ganham o espaço. */}
+        <div className={cn('ml-auto hidden shrink-0 items-baseline gap-4 pb-[15px]', !isExecutiveView && 'sm:flex')}>
           <span className="text-[11.5px] font-semibold uppercase tracking-[0.09em] text-[#80857f]">Recorte</span>
           {VIEWS.map((item) => (
             <button
               key={item.id}
               type="button"
               aria-pressed={view === item.id}
-              tabIndex={isExecutiveView ? -1 : undefined}
               onClick={() => setView(item.id)}
               className={cn(
                 'border-b-2 pb-0.5 text-sm transition-colors',
@@ -1596,8 +1621,6 @@ function OrcamentoPageContent() {
                 <CreditorPanel
                   active={contentView === 'suppliers'}
                   pagePadding={pagePadding}
-                  selected={selectedCreditor}
-                  onSelect={setSelectedCreditor}
                 />
               </TabsContent>
             ) : null}

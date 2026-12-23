@@ -4,7 +4,7 @@ import { CREDITOR_SITUATIONS, CREDITOR_SORTS } from '@/lib/expense-notes';
 import { loadCreditors, parseCreditorGroup, parseElement } from '@/lib/expense-notes-store';
 
 /**
- * GET /api/creditors?orgao=&ano=&grupo=FORNECEDORES&elemento=39&sem_entes=1&situacao=novos|parados|sem-pagamento&busca=&ordem=&pagina=
+ * GET /api/creditors?orgao=&ano=&grupo=FORNECEDORES&elemento=39&sem_entes=1&situacao=novos|parados|sem-pagamento&busca=&ordem=&pagina=&exportar=1
  *
  * Credores pelas notas de empenho, liquidação e pagamento. O ano é o do empenho; sem
  * `grupo`, entram todos. Só a SEPLAN, somente leitura (R10).
@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
       search: params.get('busca')?.trim() ?? '',
       sort: CREDITOR_SORTS.find((sort) => sort === params.get('ordem')) ?? 'paid',
       page: Number(params.get('pagina') ?? '1'),
+      all: params.get('exportar') === '1',
     }),
   );
 }

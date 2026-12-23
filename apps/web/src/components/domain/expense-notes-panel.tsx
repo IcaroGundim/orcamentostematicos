@@ -17,7 +17,7 @@ import {
   type NoteSort,
   type NoteStage,
 } from '@/lib/expense-notes';
-import { downloadBlob, escapeCsvCell, todayStamp } from '@/lib/export-utils';
+import { csvMoney, downloadBlob, escapeCsvCell, todayStamp } from '@/lib/export-utils';
 import { compactMoney, formatPercent } from '@/lib/number-format';
 import { cn } from '@/lib/utils';
 import { VizBlock, VizEmpty } from './execution-visuals';
@@ -52,10 +52,10 @@ const MONTHS = [
 
 const labelClassName = 'block text-xs font-medium text-[#4a504b]';
 
-function exportNotesCsv(data: NoteListDto) {
+/** `profile`: a lista é a do perfil de um credor, e o nome do arquivo diz qual e de que ano do empenho. */
+export function exportNotesCsv(data: NoteListDto, profile?: { creditorKey: string; commitmentYear: number | null }) {
   const text = STAGE_TEXT[data.stage];
   const isCommitment = data.stage === 'empenho';
-  const money = (value: number) => value.toFixed(2).replace('.', ',');
   const header = [
     'Data', 'Numero', ...(isCommitment ? [] : ['Empenho', 'Ano_do_empenho']),
     'Credor', 'CNPJ', 'Classe_do_credor', 'Codigo_Orgao', 'Orgao', 'Unidade', 'Historico',
@@ -66,14 +66,19 @@ function exportNotesCsv(data: NoteListDto) {
       formatIsoDate(row.date), row.number, ...(isCommitment ? [] : [row.noteNumber, row.noteYear]),
       creditorLabel({ key: row.creditorKey, name: row.creditorName }), formatDocument(row.creditorDocument), row.creditorClass,
       row.organizationCode, data.organizationNames[row.organizationCode] ?? '', row.unitName, row.history ?? '',
-      money(row.value), ...(isCommitment ? [money(row.liquidated), money(row.paid)] : []),
+      csvMoney(row.value), ...(isCommitment ? [csvMoney(row.liquidated), csvMoney(row.paid)] : []),
     ]
       .map((value) => escapeCsvCell(value))
       .join(';'),
   );
+  const period = [
+    data.year ?? (isCommitment ? profile?.commitmentYear : null) ?? (profile?.commitmentYear ? null : 'todos'),
+    !isCommitment && profile?.commitmentYear ? `de-empenhos-${profile.commitmentYear}` : null,
+  ];
+  const stageName = text.many.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   downloadBlob(
     new Blob(['\ufeff' + [header.join(';'), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' }),
-    `notas-${text.many.normalize('NFD').replace(/[\u0300-\u036f]/g, '')}-${data.year ?? 'todos'}-${todayStamp()}.csv`,
+    `${['notas', profile?.creditorKey, stageName, ...period, todayStamp()].filter(Boolean).join('-')}.csv`,
   );
 }
 

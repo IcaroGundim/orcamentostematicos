@@ -1,13 +1,15 @@
 'use client';
 
 import { memo, useEffect, useId, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { SearchIcon } from 'lucide-react';
 import { SearchableCombobox } from '@/components/domain/searchable-combobox';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatMoney } from '@/lib/api';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { api, formatMoney } from '@/lib/api';
 import { STAGE_COLORS } from '@/lib/chart-palette';
 import {
   CREDITOR_GROUPS,
@@ -26,14 +28,17 @@ import {
   type NoteStage,
 } from '@/lib/expense-notes';
 import { expenseElementName } from '@/lib/expense-nature';
+import { copyText, csvMoney, downloadBlob, escapeCsvCell, todayStamp } from '@/lib/export-utils';
 import { compactMoney, formatPercent } from '@/lib/number-format';
 import { todayInRioBranco } from '@/lib/procurement';
 import { readableName } from '@/lib/readable-name';
+import { SUPPLIERS_TAB, mergeQuery, writeUrlParams } from '@/lib/url-params';
 import { cn } from '@/lib/utils';
 import { HorizontalBarList, MicroLabel, VizBlock, VizEmpty, type RankItem } from './execution-visuals';
 import {
   CoverageNote,
   EmptyNotes,
+  ExportButton,
   ExpenseNoteTable,
   Pager,
   RemoteError,
@@ -45,14 +50,9 @@ import {
   useDebounced,
   useRemote,
 } from './expense-note-trail';
-import { STAGE_OPTIONS } from './expense-notes-panel';
+import { STAGE_OPTIONS, exportNotesCsv } from './expense-notes-panel';
 import { KpiCell } from './procurement-panel';
 import { ColumnChart, SupplierDetail, SupplierPanel, type ColumnItem } from './supplier-panel';
-
-export interface SelectedCreditor {
-  key: string;
-  label: string;
-}
 
 type Lens = 'notes' | 'contracts';
 
@@ -74,6 +74,9 @@ const SORT_OPTIONS: { value: CreditorSort; label: string }[] = [
 ];
 
 const CENT = 0.005;
+const DEFAULT_GROUP = 'FORNECEDORES';
+/** `tipo=todos` na URL: sem o parâmetro, vale o tipo de partida. */
+const ALL_GROUPS = 'todos';
 const labelClassName = 'block text-xs font-medium text-[#4a504b]';
 
 /** O portal nem sempre registra o pagamento feito depois do ano do empenho (contrato, seção 6.12). */
@@ -214,25 +217,28 @@ const describeElement = (code: string) => ({ short: elementName(code), full: exp
 
 interface NotesFilter {
   stage: NoteStage;
-  /** Ano do empenho, na lista de empenhos; ano da nota, nas outras duas. */
-  year: string;
+  /** Ano da liquidação ou do pagamento; o do empenho é o do perfil inteiro. */
+  noteYear: string;
   organization: string;
   element: string;
 }
 
-const NO_NOTES_FILTER: NotesFilter = { stage: 'empenho', year: '', organization: '', element: '' };
+const NO_NOTES_FILTER: NotesFilter = { stage: 'empenho', noteYear: '', organization: '', element: '' };
 
 /** Notas de um credor. O filtro mora no perfil porque os gráficos de lá também o mudam. */
 function CreditorNotes({
   detail,
   filter,
   onFilter,
+  onYear,
 }: {
   detail: CreditorDetailDto;
   filter: NotesFilter;
   onFilter: (next: NotesFilter) => void;
+  onYear: (year: number | null) => void;
 }) {
-  const { stage, year, organization, element } = filter;
+  const { stage, noteYear, organization, element } = filter;
+  const isCommitment = stage === 'empenho';
   const [sort, setSort] = useState('data');
   const [search, setSearch] = useState('');
   const settledSearch = useDebounced(search.trim());
@@ -241,7 +247,8 @@ function CreditorNotes({
   const scope = new URLSearchParams({
     credor: detail.creditor.key,
     estagio: stage,
-    ano: year,
+    ano: noteYear,
+    ano_empenho: detail.year != null ? String(detail.year) : '',
     orgao: organization,
     elemento: element,
     busca: settledSearch,
@@ -252,8 +259,8 @@ function CreditorNotes({
   const { data, error, refreshing, reload } = useRemote<NoteListDto>(`/expense-notes?${scope}&pagina=${page}`);
   // Um empenho de 2025 pode ser pago em 2026: nos outros estágios valem todos os anos coletados.
   const commitmentYears = detail.byYear.map((row) => row.year);
-  const years = stage === 'empenho' ? commitmentYears : (data?.years ?? commitmentYears);
-  const filtered = year !== '' || organization !== '' || element !== '' || search !== '';
+  const noteYears = (data?.years ?? commitmentYears).filter((y) => detail.year == null || y >= detail.year);
+  const filtered = noteYear !== '' || organization !== '' || element !== '' || search !== '';
   return (
     <VizBlock
       title="Notas do credor"
@@ -261,7 +268,8 @@ function CreditorNotes({
         data ? (
           <>
             <b>{countLabel(data.totals.count, STAGE_TEXT[data.stage].one, STAGE_TEXT[data.stage].many)}</b>
-            {data.year != null ? ` em ${data.year}` : ' em todos os anos'}
+            {data.year != null ? ` em ${data.year}` : detail.year == null ? ' em todos os anos' : ''}
+            {detail.year != null ? (isCommitment ? ` de ${detail.year}` : `, de empenhos de ${detail.year}`) : ''}
             {organization ? `, ${orgLabel(organization, names).acronym}` : ''}
             {element ? `, ${elementName(element).toLowerCase()}` : ''}, somando <b>{formatMoney(data.totals.value)}</b>. Clique numa
             nota para ver o caminho dela.
@@ -277,21 +285,31 @@ function CreditorNotes({
             label="Tipo de nota"
             value={stage}
             options={STAGE_OPTIONS}
-            // O ano muda de sentido com o estágio (o do empenho ou o da nota).
-            onChange={(next) => onFilter({ ...filter, stage: next, year: '' })}
+            onChange={(next) => onFilter({ ...filter, stage: next, noteYear: '' })}
           />
-          {filtered ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                onFilter({ ...NO_NOTES_FILTER, stage });
-              }}
-              className="ml-auto text-[13px] text-marca-escura hover:underline"
-            >
-              Limpar filtros
-            </button>
-          ) : null}
+          <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
+            {filtered ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  onFilter({ ...NO_NOTES_FILTER, stage });
+                }}
+                className="text-[13px] text-marca-escura hover:underline"
+              >
+                Limpar filtros
+              </button>
+            ) : null}
+            <ExportButton
+              disabled={!data || data.totals.count === 0}
+              onExport={async () =>
+                exportNotesCsv(await api<NoteListDto>(`/expense-notes?${scope}&exportar=1`), {
+                  creditorKey: detail.creditor.key,
+                  commitmentYear: detail.year,
+                })
+              }
+            />
+          </div>
         </div>
         <div className="grid items-end gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-1.5">
@@ -340,15 +358,16 @@ function CreditorNotes({
           </div>
           <div className="min-w-0 space-y-1.5">
             <label htmlFor={`${id}-year`} className={labelClassName}>
-              {stage === 'empenho' ? 'Ano do empenho' : 'Ano da nota'}
+              {isCommitment ? 'Ano do empenho' : 'Ano da nota'}
             </label>
             <SearchableCombobox
               inputId={`${id}-year`}
               ariaLabel="Ano"
-              value={year}
-              onChange={(value) => onFilter({ ...filter, year: value })}
+              value={isCommitment ? String(detail.year ?? '') : noteYear}
+              // O ano do empenho é o do perfil inteiro: o mesmo seletor do alto da página.
+              onChange={(value) => (isCommitment ? onYear(Number(value) || null) : onFilter({ ...filter, noteYear: value }))}
               placeholder="Todos"
-              items={[{ value: '', label: 'Todos' }, ...[...years].reverse().map((y) => ({ value: String(y), label: String(y) }))]}
+              items={[{ value: '', label: 'Todos' }, ...[...(isCommitment ? commitmentYears : noteYears)].reverse().map((y) => ({ value: String(y), label: String(y) }))]}
             />
           </div>
           <div className="min-w-0 space-y-1.5">
@@ -412,7 +431,7 @@ function LinkedContracts({
       title="Contratos no TCE-AC"
       summary={
         suppliers.length > 0
-          ? 'Fornecedor de mesmo nome no Portal das Licitações do TCE-AC, que não publica CNPJ: a ligação é só pelo nome. Os valores contratados não se somam aos das notas.'
+          ? 'Fornecedor de mesmo nome no Portal das Licitações do TCE-AC, em todos os anos. O portal não publica CNPJ: a ligação é só pelo nome. Os valores contratados não se somam aos das notas.'
           : 'Nenhum fornecedor de mesmo nome no Portal das Licitações do TCE-AC. Isso não prova que não haja contrato: o portal não publica CNPJ, e um nome abreviado de outro jeito fica sem ligação. Confira na visão Contratos (TCE-AC).'
       }
     >
@@ -452,13 +471,18 @@ function LinkedContracts({
   );
 }
 
-function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onBack: () => void }) {
+function CreditorProfile({ creditorKey, year, onBack }: { creditorKey: string; year: number | null; onBack: () => void }) {
+  const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const notes = useRef<HTMLDivElement>(null);
   const contracts = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState(NO_NOTES_FILTER);
   const [openContract, setOpenContract] = useState<string | null>(null);
-  const { data, error, reload } = useRemote<CreditorDetailDto>(`/creditors/detail?chave=${encodeURIComponent(selected.key)}`);
+  const [copied, setCopied] = useState(false);
+  const { data, error, refreshing, reload } = useRemote<CreditorDetailDto>(
+    `/creditors/detail?chave=${encodeURIComponent(creditorKey)}&ano=${year ?? ''}`,
+  );
+  const setYear = (next: number | null) => writeUrlParams({ ano_credor: next != null ? String(next) : null });
 
   // O perfil troca a tela inteira: o foco vai para o título, e a página para o topo dele.
   useEffect(() => heading.current?.focus(), []);
@@ -471,20 +495,33 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
   /** Clique num gráfico: recorta as notas e leva até elas, que ficam fora da vista. Desfazer não rola. */
   const drill = (change: Partial<NotesFilter>) => {
     setFilter((current) => ({ ...current, ...change }));
-    if (change.year || change.organization || change.element) scrollTo(notes.current);
+    if (change.organization || change.element) scrollTo(notes.current);
   };
 
   const creditor = data?.creditor;
   const names = data?.organizationNames ?? {};
   const suppliers = data?.contractSuppliers ?? [];
   const contractCount = suppliers.reduce((sum, supplier) => sum + supplier.contractCount, 0);
+  const yearContractCount = suppliers.reduce((sum, supplier) => sum + supplier.yearCount, 0);
+  const yearContractValue = suppliers.reduce((sum, supplier) => sum + supplier.yearValue, 0);
+  // Outro ano pode não ter o órgão, o elemento ou o ano de nota escolhido: aí o filtro deixa de valer.
+  const validFilter: NotesFilter = {
+    ...filter,
+    noteYear: data?.year != null && Number(filter.noteYear) < data.year ? '' : filter.noteYear,
+    organization: data?.organizations.some((row) => row.code === filter.organization) ? filter.organization : '',
+    element: data?.elements.some((row) => row.code === filter.element) ? filter.element : '',
+  };
+  const copyLink = async () => {
+    const query = mergeQuery('', { aba: SUPPLIERS_TAB, credor: creditorKey, ano_credor: data?.year != null ? String(data.year) : null });
+    setCopied(await copyText(`${window.location.origin}${window.location.pathname}?${query}`));
+  };
   const spellings = data ? data.names.filter((name) => name !== creditor?.name) : [];
   return (
     <div className="space-y-7">
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 space-y-1">
           <h2 ref={heading} tabIndex={-1} className="scroll-mt-24 text-xl font-semibold outline-none sm:text-2xl">
-            {creditor ? creditorLabel(creditor) : selected.label}
+            {creditor ? creditorLabel(creditor) : error ? 'Credor' : 'Carregando o credor'}
           </h2>
           {data ? (
             <p className="text-sm text-[#4a504b]">
@@ -499,14 +536,39 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
             </p>
           ) : null}
         </div>
-        <Button type="button" variant="outline" size="sm" className="h-9" onClick={onBack}>
-          Voltar aos credores
-        </Button>
+        <div className="flex flex-wrap items-end gap-3">
+          {data ? (
+            <>
+              <Button type="button" variant="outline" size="sm" className="h-9" onClick={copyLink} onBlur={() => setCopied(false)}>
+                <span aria-live="polite">{copied ? 'Link copiado' : 'Copiar link'}</span>
+              </Button>
+              <div className="w-44 space-y-1.5">
+                <label htmlFor={`${id}-year`} className={labelClassName}>
+                  Ano do empenho
+                </label>
+                <SearchableCombobox
+                  inputId={`${id}-year`}
+                  ariaLabel="Ano do empenho"
+                  value={String((refreshing ? year : data.year) ?? '')}
+                  onChange={(value) => setYear(Number(value) || null)}
+                  placeholder="Todos os anos"
+                  items={[
+                    { value: '', label: 'Todos os anos' },
+                    ...[...data.byYear].reverse().map((row) => ({ value: String(row.year), label: String(row.year) })),
+                  ]}
+                />
+              </div>
+            </>
+          ) : null}
+          <Button type="button" variant="outline" size="sm" className="h-9" onClick={onBack}>
+            Voltar aos credores
+          </Button>
+        </div>
       </header>
 
-      {error && !data ? (
+      {error ? (
         <RemoteError message={error} onRetry={reload}>
-          Não foi possível carregar este credor.
+          {data ? 'A última consulta falhou, e o perfil mostra o resultado anterior.' : 'Não foi possível carregar este credor.'}
         </RemoteError>
       ) : null}
       {!data && !error ? (
@@ -516,17 +578,23 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
       ) : null}
 
       {data && creditor ? (
-        <>
+        <div className={cn('space-y-7', refreshing && 'opacity-60')}>
           <p className="text-[13px] text-[#4a504b]">
-            Este perfil reúne todos os anos, órgãos e tipos de empenho do credor, sem os filtros da lista. Por isso os valores
-            podem ser maiores que os de lá.
+            {data.year != null ? (
+              <>
+                Empenhos de <b>{data.year}</b> do credor, em todos os órgãos e tipos, sem os outros filtros da lista. O pago é o que já
+                saiu desses empenhos, mesmo em outro ano.
+              </>
+            ) : (
+              'Este perfil reúne todos os anos, órgãos e tipos de empenho do credor, sem os filtros da lista. Por isso os valores podem ser maiores que os de lá.'
+            )}
           </p>
           <dl className="grid gap-x-6 gap-y-4 border-y border-[#e1e3dd] py-4 sm:grid-cols-3 min-[85rem]:grid-cols-6">
             {[
               {
                 label: 'Empenhado',
                 value: formatMoney(creditor.committed),
-                detail: `${countLabel(creditor.noteCount, 'empenho', 'empenhos')}, de ${yearSpan(creditor.firstYear, creditor.lastYear)}`,
+                detail: `${countLabel(creditor.noteCount, 'empenho', 'empenhos')} de ${yearSpan(creditor.firstYear, creditor.lastYear)}`,
               },
               {
                 label: 'Liquidado',
@@ -541,8 +609,13 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
               {
                 label: `A pagar de ${data.payableYear}`,
                 value: formatMoney(creditor.payable),
-                detail: creditor.priorPayable > CENT ? `mais ${formatMoney(creditor.priorPayable)} de anos anteriores, a confirmar` : 'liquidado e ainda não pago',
-                title: creditor.priorPayable > CENT ? PRIOR_PAYABLE_HINT : undefined,
+                detail:
+                  creditor.priorPayable > CENT
+                    ? `mais ${formatMoney(creditor.priorPayable)} de anos anteriores, a confirmar`
+                    : data.payableYear < data.latestYear && creditor.payable > CENT
+                      ? 'sem pagamento no portal, a confirmar'
+                      : 'liquidado e ainda não pago',
+                title: creditor.priorPayable > CENT || data.payableYear < data.latestYear ? PRIOR_PAYABLE_HINT : undefined,
               },
               {
                 label: 'Principal órgão',
@@ -554,7 +627,7 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
               },
               {
                 label: 'Contratos no TCE-AC',
-                value: suppliers.length > 0 ? formatMoney(suppliers.reduce((sum, supplier) => sum + supplier.contractValue, 0)) : 'Nenhum',
+                value: suppliers.length === 0 ? 'Nenhum' : yearContractCount > 0 ? formatMoney(yearContractValue) : `Nenhum em ${data.year}`,
                 detail:
                   suppliers.length > 0 ? (
                     <button
@@ -565,7 +638,9 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
                       }}
                       className="text-left text-marca-escura underline underline-offset-2 hover:no-underline"
                     >
-                      ver {countLabel(contractCount, 'contrato', 'contratos')}
+                      {data.year == null || yearContractCount === contractCount
+                        ? `ver ${countLabel(contractCount, 'contrato', 'contratos')}`
+                        : `${countLabel(yearContractCount, 'contrato', 'contratos')} de ${data.year}; ver ${contractCount === 1 ? 'o único' : `todos os ${contractCount}`}`}
                     </button>
                   ) : (
                     'com o mesmo nome de fornecedor'
@@ -592,21 +667,15 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
                   noun={{ one: 'elemento', many: 'elementos' }}
                   detail={noteCountOf}
                   limit={5}
-                  selected={filter.element}
+                  selected={validFilter.element}
                   onSelect={(element) => drill({ element })}
                 />
               </VizBlock>
               <VizBlock
                 title="Pago por ano do empenho"
-                summary="O que já foi pago dos empenhos de cada ano, mesmo que o pagamento tenha saído depois. Clique num ano para ver os empenhos dele."
+                summary="O que já foi pago dos empenhos de cada ano, mesmo que o pagamento tenha saído depois. Clique num ano para recortar o perfil."
               >
-                <ColumnChart
-                  items={yearColumns(data.byYear, filter.stage === 'empenho' && filter.year ? Number(filter.year) : null, (year) =>
-                    drill({ stage: 'empenho', year: year != null ? String(year) : '' }),
-                  )}
-                  color={STAGE_COLORS.paid}
-                  height="h-40"
-                />
+                <ColumnChart items={yearColumns(data.byYear, data.year, setYear)} color={STAGE_COLORS.paid} height="h-40" showValues />
               </VizBlock>
             </div>
             <VizBlock title="Pago por órgão" summary="Clique num órgão para ver as notas dele.">
@@ -618,19 +687,19 @@ function CreditorProfile({ selected, onBack }: { selected: SelectedCreditor; onB
                 }}
                 noun={{ one: 'órgão', many: 'órgãos' }}
                 detail={noteCountOf}
-                selected={filter.organization}
+                selected={validFilter.organization}
                 onSelect={(organization) => drill({ organization })}
               />
             </VizBlock>
           </div>
 
           <div ref={notes} className="scroll-mt-24">
-            <CreditorNotes detail={data} filter={filter} onFilter={setFilter} />
+            <CreditorNotes detail={data} filter={validFilter} onFilter={setFilter} onYear={setYear} />
           </div>
           <div ref={contracts} className="scroll-mt-24">
             <LinkedContracts suppliers={suppliers} open={openContract} onOpen={setOpenContract} />
           </div>
-        </>
+        </div>
       ) : null}
     </div>
   );
@@ -683,23 +752,100 @@ function TrendCell({ row, data }: { row: CreditorRow; data: CreditorListDto }) {
   );
 }
 
-function CreditorTable({
-  data,
-  refreshing,
-  onOpen,
-}: {
-  data: CreditorListDto;
-  refreshing: boolean;
-  onOpen: (creditor: SelectedCreditor) => void;
-}) {
+/** Quanto do empenhado já foi pago e quanto só foi liquidado, numa barra. */
+function ExecutionBar({ row }: { row: CreditorRow }) {
+  const part = (value: number) => (row.committed > CENT ? Math.min(100, Math.max(0, (value / row.committed) * 100)) : 0);
+  const paid = part(row.paid);
+  const liquidated = part(row.liquidated);
+  return (
+    <div title={`Empenhado ${formatMoney(row.committed)}\nLiquidado ${formatMoney(row.liquidated)}\nPago ${formatMoney(row.paid)}`}>
+      <div aria-hidden className="mt-1 flex h-2.5 bg-[#e4e7e0]">
+        <span style={{ width: `${paid}%`, backgroundColor: STAGE_COLORS.paid }} />
+        <span style={{ width: `${Math.max(0, liquidated - paid)}%`, backgroundColor: STAGE_COLORS.liquidated }} />
+      </div>
+      <div className="mt-1 whitespace-nowrap text-[12px] text-[#4a504b] tabular-nums">
+        {row.committed > CENT ? `${formatPercent(paid)} pago` : 'sem valor empenhado'}
+      </div>
+      <span className="sr-only">Liquidado {formatMoney(row.liquidated)}</span>
+    </div>
+  );
+}
+
+function exportCreditorsCsv(data: CreditorListDto) {
+  const allYears = data.scope.year == null;
+  const { comparison } = data;
+  const until = comparison?.until ? `_ate_${dayMonth(comparison.until).replace('/', '-')}` : '';
+  const header = [
+    'Credor', 'Raiz_do_CNPJ', 'Ente_publico', 'O_que_mais_fornece', 'Codigo_do_principal_orgao', 'Principal_orgao',
+    'Empenhos', 'Primeiro_ano', 'Ultimo_ano', 'Empenhado', 'Liquidado', 'Pago', `A_pagar_de_${data.payableYear}`,
+    ...(allYears ? ['A_pagar_de_anos_anteriores'] : []),
+    ...data.years.map((year) => `Empenhado_${year}`),
+    ...(comparison ? [`Empenhado_${comparison.previousYear}${until}`, `Empenhado_${comparison.year}${until}`] : []),
+  ];
+  const lines = data.rows.map((row) =>
+    [
+      creditorLabel(row), /^\d{8}$/.test(row.key) ? row.key.replace(/^(..)(...)(...)$/, '$1.$2.$3') : '', row.publicBody ? 'Sim' : 'Não',
+      expenseElementName(row.topElementCode), row.topOrganizationCode, data.organizationNames[row.topOrganizationCode] ?? '',
+      row.noteCount, row.firstYear, row.lastYear, csvMoney(row.committed), csvMoney(row.liquidated), csvMoney(row.paid), csvMoney(row.payable),
+      ...(allYears ? [csvMoney(row.priorPayable)] : []),
+      ...row.yearly.map(csvMoney),
+      ...(comparison ? [csvMoney(row.previous), csvMoney(row.current)] : []),
+    ]
+      .map((value) => escapeCsvCell(value))
+      .join(';'),
+  );
+  downloadBlob(
+    new Blob(['\ufeff' + [header.join(';'), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' }),
+    `credores-${data.scope.year ?? 'todos-os-anos'}-${todayStamp()}.csv`,
+  );
+}
+
+const openCreditor = (key: string, year: number | null) =>
+  writeUrlParams({ credor: key, ano_credor: year != null ? String(year) : null }, 'push');
+
+/** A lista no celular: sem rolagem lateral, com o pago e o a pagar à vista. */
+function CreditorCompactList({ data, refreshing }: { data: CreditorListDto; refreshing: boolean }) {
+  return (
+    <ul className={cn('divide-y divide-[#e1e3dd] border-y border-[#e1e3dd]', refreshing && 'opacity-60')}>
+      {data.rows.map((row) => (
+        <li key={row.key}>
+          <button type="button" onClick={() => openCreditor(row.key, data.scope.year)} className="block w-full py-3 text-left text-[13px]">
+            <span className="block text-sm font-medium text-marca-escura">{creditorLabel(row)}</span>
+            <span className="block text-[12px] text-[#5a605b]">
+              {row.publicBody ? 'Ente público. ' : ''}
+              {elementName(row.topElementCode)}, {orgLabel(row.topOrganizationCode, data.organizationNames).acronym}
+            </span>
+            <span className="mt-1.5 flex justify-between gap-3">
+              <span className="text-[#5a605b]">Pago</span>
+              <span className="font-semibold tabular-nums">{formatMoney(row.paid)}</span>
+            </span>
+            <span className="flex justify-between gap-3">
+              <span className="text-[#5a605b]">A pagar de {data.payableYear}</span>
+              <span className="tabular-nums">{row.payable > CENT ? formatMoney(row.payable) : '—'}</span>
+            </span>
+            {data.scope.year == null && row.priorPayable > CENT ? (
+              <span className="flex justify-between gap-3 text-[#5a605b]">
+                <span>De anos anteriores, a confirmar</span>
+                <span className="tabular-nums">{formatMoney(row.priorPayable)}</span>
+              </span>
+            ) : null}
+            <ExecutionBar row={row} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CreditorTable({ data, refreshing }: { data: CreditorListDto; refreshing: boolean }) {
   const names = data.organizationNames;
   // Com um ano escolhido, todo o saldo é dele.
   const showPrior = data.scope.year == null && data.years.length > 1;
   return (
-    <div className={cn('overflow-x-auto border border-[#e1e3dd]', refreshing && 'opacity-60')}>
+    <div className={cn('overflow-x-auto border border-[#e1e3dd] min-[85rem]:overflow-visible', refreshing && 'opacity-60')}>
       <table className="w-full min-w-[78rem] border-collapse text-left text-[13px]">
         <thead>
-          <tr className="border-b border-[#e1e3dd] bg-[#f5f6f2] text-[11px] font-semibold uppercase tracking-wide text-[#5a605b]">
+          <tr className="text-[11px] font-semibold uppercase tracking-wide text-[#5a605b] [&>th]:bg-[#f5f6f2] [&>th]:shadow-[inset_0_-1px_0_#e1e3dd] min-[85rem]:[&>th]:sticky min-[85rem]:[&>th]:top-[58px] min-[85rem]:[&>th]:z-10">
             <th className="px-3 py-2.5">Credor</th>
             <th className="px-3 py-2.5" title="Elemento de despesa com mais valor empenhado para o credor, no recorte">
               O que mais fornece
@@ -718,7 +864,9 @@ function CreditorTable({
               Tendência
             </th>
             <th className="px-3 py-2.5 text-right">Empenhado</th>
-            <th className="px-3 py-2.5 text-right">Liquidado</th>
+            <th className="px-3 py-2.5" title="Verde: pago. Azul: liquidado e ainda não pago. Cinza: empenhado e ainda não liquidado.">
+              Execução
+            </th>
             <th className="px-3 py-2.5 text-right">Pago</th>
             <th className="px-3 py-2.5 text-right" title={`Liquidado e ainda não pago, dos empenhos de ${data.payableYear}`}>
               A pagar de {data.payableYear}
@@ -734,7 +882,7 @@ function CreditorTable({
           {data.rows.map((row) => {
             const label = creditorLabel(row);
             const org = orgLabel(row.topOrganizationCode, names);
-            const open = () => onOpen({ key: row.key, label });
+            const open = () => openCreditor(row.key, data.scope.year);
             return (
               <tr key={row.key} className="cursor-pointer align-top hover:bg-[#f7f8f4]" onClick={open}>
                 <td className="max-w-[24rem] px-3 py-2.5">
@@ -766,7 +914,9 @@ function CreditorTable({
                   {formatMoney(row.committed)}
                   <div className="text-[12px] text-[#5a605b]">{countLabel(row.noteCount, 'empenho', 'empenhos')}</div>
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{formatMoney(row.liquidated)}</td>
+                <td className="min-w-32 px-3 py-2.5">
+                  <ExecutionBar row={row} />
+                </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums">{formatMoney(row.paid)}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                   {row.payable > CENT ? formatMoney(row.payable) : '—'}
@@ -793,28 +943,34 @@ function CreditorTable({
 export const CreditorPanel = memo(function CreditorPanel({
   active,
   pagePadding,
-  selected,
-  onSelect,
 }: {
   active: boolean;
   pagePadding: string;
-  /** Credor aberto; mora na página porque a aba `Notas` também o abre. */
-  selected: SelectedCreditor | null;
-  onSelect: (creditor: SelectedCreditor | null) => void;
 }) {
+  // O credor aberto e o ano do perfil moram na URL: têm link direto e o Voltar do navegador.
+  const searchParams = useSearchParams();
+  const selected = searchParams.get('credor');
+  const selectedYear = Number(searchParams.get('ano_credor')) || null;
   const [started, setStarted] = useState(active);
   if (active && !started) setStarted(true);
 
-  const [pickedLens, setPickedLens] = useState<Lens | null>(null);
-  const [search, setSearch] = useState('');
+  // Os filtros partem da URL e depois são espelhados nela (efeito abaixo).
+  const [pickedLens, setPickedLens] = useState<Lens | null>(() => (searchParams.get('visao') === 'contratos' ? 'contracts' : null));
+  const [search, setSearch] = useState(() => searchParams.get('busca') ?? '');
   const settledSearch = useDebounced(search.trim());
-  const [organization, setOrganization] = useState('');
-  const [year, setYear] = useState('');
-  const [group, setGroup] = useState('FORNECEDORES');
-  const [element, setElement] = useState('');
-  const [situation, setSituation] = useState('');
-  const [hidePublicBodies, setHidePublicBodies] = useState(false);
-  const [sort, setSort] = useState<CreditorSort>('paid');
+  const [organization, setOrganization] = useState(() => searchParams.get('orgao') ?? '');
+  const [year, setYear] = useState(() => searchParams.get('ano') ?? '');
+  const [group, setGroup] = useState<string>(() => {
+    const value = searchParams.get('tipo');
+    return value === ALL_GROUPS ? '' : (CREDITOR_GROUPS.find((item) => item === value) ?? DEFAULT_GROUP);
+  });
+  const [element, setElement] = useState(() => searchParams.get('elemento') ?? '');
+  const [situation, setSituation] = useState(() => searchParams.get('situacao') ?? '');
+  const [hidePublicBodies, setHidePublicBodies] = useState(() => searchParams.get('sem_entes') === '1');
+  const [sort, setSort] = useState<CreditorSort>(
+    () => SORT_OPTIONS.find((option) => option.value === searchParams.get('ordem'))?.value ?? 'paid',
+  );
+  const mobile = useIsMobile();
   const id = useId();
 
   const scope = new URLSearchParams({
@@ -831,6 +987,21 @@ export const CreditorPanel = memo(function CreditorPanel({
   const page = pageOf?.scope === scope ? pageOf.page : 1;
   const { data, error, refreshing, reload } = useRemote<CreditorListDto>(started ? `/creditors?${scope}&pagina=${page}` : null);
 
+  useEffect(() => {
+    if (!active) return;
+    writeUrlParams({
+      visao: pickedLens === 'contracts' ? 'contratos' : null,
+      busca: settledSearch,
+      orgao: organization,
+      elemento: element,
+      ano: year,
+      tipo: group === DEFAULT_GROUP ? null : group || ALL_GROUPS,
+      situacao: situation,
+      sem_entes: hidePublicBodies ? '1' : null,
+      ordem: sort === 'paid' ? null : sort,
+    });
+  }, [active, searchParams, pickedLens, settledSearch, organization, element, year, group, situation, hidePublicBodies, sort]);
+
   const uncollected = data != null && !data.ready;
   // Um credor aberto pela aba `Notas` traz a ótica das notas junto.
   const lens: Lens = selected ? 'notes' : (pickedLens ?? (uncollected ? 'contracts' : 'notes'));
@@ -842,7 +1013,7 @@ export const CreditorPanel = memo(function CreditorPanel({
         value={lens}
         options={LENSES}
         onChange={(next) => {
-          onSelect(null);
+          if (selected) writeUrlParams({ credor: null, ano_credor: null }, 'push');
           setPickedLens(next);
         }}
       />
@@ -873,11 +1044,12 @@ export const CreditorPanel = memo(function CreditorPanel({
         {switcher}
         <section aria-label="Perfil do credor" className={cn('pt-6', pagePadding)}>
           <CreditorProfile
-            key={selected.key}
-            selected={selected}
+            key={selected}
+            creditorKey={selected}
+            year={selectedYear}
             onBack={() => {
-              onSelect(null);
               setPickedLens('notes');
+              writeUrlParams({ credor: null, ano_credor: null }, 'push');
             }}
           />
         </section>
@@ -1142,7 +1314,13 @@ export const CreditorPanel = memo(function CreditorPanel({
             </VizEmpty>
           ) : (
             <>
-              <CreditorTable data={data} refreshing={refreshing} onOpen={onSelect} />
+              <div className="mb-3 flex justify-end">
+                <ExportButton
+                  disabled={refreshing}
+                  onExport={async () => exportCreditorsCsv(await api<CreditorListDto>(`/creditors?${scope}&exportar=1`))}
+                />
+              </div>
+              {mobile ? <CreditorCompactList data={data} refreshing={refreshing} /> : <CreditorTable data={data} refreshing={refreshing} />}
               <Pager
                 page={data.page}
                 pageCount={data.pageCount}
@@ -1236,6 +1414,7 @@ export const CreditorPanel = memo(function CreditorPanel({
             <ColumnChart
               items={yearColumns(overview.byYear, data.scope.year, (next) => setYear(next != null ? String(next) : ''))}
               color={STAGE_COLORS.paid}
+              showValues
             />
           ) : (
             <VizEmpty>Nenhum empenho no recorte.</VizEmpty>

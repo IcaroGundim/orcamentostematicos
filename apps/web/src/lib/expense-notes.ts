@@ -736,7 +736,11 @@ export interface CreditorListDto {
 
 export interface CreditorDetailDto {
   creditor: CreditorSummary;
+  /** Ano do empenho que recorta tudo, menos `byYear`, os nomes e os CNPJs; `null` = todos. */
+  year: number | null;
   payableYear: number;
+  /** Ano mais recente coletado: saldo de ano anterior a ele fica "a confirmar". */
+  latestYear: number;
   /** CNPJs (matriz e filiais) e as grafias do nome, do maior valor ao menor. */
   documents: string[];
   names: string[];
@@ -746,5 +750,13 @@ export interface CreditorDetailDto {
   elements: CreditorOrganizationRow[];
   organizationNames: Record<string, string>;
   /** Fornecedores do TCE-AC com o mesmo nome (chave de `/api/suppliers/detail`). */
-  contractSuppliers: { key: string; name: string; contractCount: number; contractValue: number }[];
+  contractSuppliers: {
+    key: string;
+    name: string;
+    contractCount: number;
+    contractValue: number;
+    /** Só os contratos do ano escolhido; sem ano, iguais aos totais. */
+    yearCount: number;
+    yearValue: number;
+  }[];
 }

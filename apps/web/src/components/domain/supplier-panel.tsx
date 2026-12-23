@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, formatMoney } from '@/lib/api';
 import { CHART_CATEGORICAL, STAGE_COLORS } from '@/lib/chart-palette';
-import { compactMoney, formatPercent } from '@/lib/number-format';
+import { compactAxis, compactMoney, formatPercent } from '@/lib/number-format';
 import { downloadBlob, escapeCsvCell, todayStamp } from '@/lib/export-utils';
 import { organizationAcronym } from '@/lib/organization-acronym';
 import {
@@ -97,8 +97,21 @@ export interface ColumnItem {
   onClick?: () => void;
 }
 
-/** Colunas simples (uma série), no estilo das colunas mensais da aba Licitações. */
-export function ColumnChart({ items, color, height = 'h-48' }: { items: ColumnItem[]; color: string; height?: string }) {
+/**
+ * Colunas simples (uma série), no estilo das colunas mensais da aba Licitações. `showValues`
+ * escreve o valor sobre cada coluna e limita a largura dela, para poucos itens não virarem blocos.
+ */
+export function ColumnChart({
+  items,
+  color,
+  height = 'h-48',
+  showValues = false,
+}: {
+  items: ColumnItem[];
+  color: string;
+  height?: string;
+  showValues?: boolean;
+}) {
   const { bind, tooltip } = useChartTooltip();
   const max = Math.max(0, ...items.map((i) => i.value));
   const anySelected = items.some((i) => i.selected);
@@ -106,18 +119,26 @@ export function ColumnChart({ items, color, height = 'h-48' }: { items: ColumnIt
     <>
       <div className={cn('flex items-end gap-1.5 border-b border-[#c3c6bf]', height)}>
         {items.map((item) => {
+          const share = max > 0 ? Math.max(item.value > 0 ? 1 : 0, (item.value / max) * 100) : 0;
           const bar = (
-            <span
-              className="block w-full"
-              style={{
-                height: `${max > 0 ? Math.max(item.value > 0 ? 1 : 0, (item.value / max) * 100) : 0}%`,
-                backgroundColor: item.muted ? '#c3c6bf' : color,
-                opacity: anySelected && !item.selected ? 0.35 : 1,
-              }}
-            />
+            <>
+              {showValues ? (
+                <span className="block whitespace-nowrap pb-0.5 text-center text-[11px] text-[#4a504b] tabular-nums max-sm:text-[9.5px]">
+                  {compactAxis(item.value)}
+                </span>
+              ) : null}
+              <span
+                className="block w-full shrink-0"
+                style={{
+                  height: showValues ? `calc((100% - 1.25rem) * ${share / 100})` : `${share}%`,
+                  backgroundColor: item.muted ? '#c3c6bf' : color,
+                  opacity: anySelected && !item.selected ? 0.35 : 1,
+                }}
+              />
+            </>
           );
           const common = {
-            className: cn('flex h-full flex-1 flex-col justify-end', item.onClick && 'cursor-pointer'),
+            className: cn('flex h-full min-w-0 flex-1 flex-col justify-end', showValues && 'max-w-24', item.onClick && 'cursor-pointer'),
             ...bind({ title: item.title, big: item.big, rows: item.rows ?? [] }),
           };
           return item.onClick ? (
@@ -140,7 +161,7 @@ export function ColumnChart({ items, color, height = 'h-48' }: { items: ColumnIt
       </div>
       <div className="mt-1.5 flex gap-1.5 text-center text-[11px] text-[#80857f]">
         {items.map((item) => (
-          <span key={item.key} className={cn('flex-1 truncate', item.selected && 'font-semibold text-[#141714]')}>
+          <span key={item.key} className={cn('min-w-0 flex-1 truncate', showValues && 'max-w-24', item.selected && 'font-semibold text-[#141714]')}>
             {item.label}
           </span>
         ))}

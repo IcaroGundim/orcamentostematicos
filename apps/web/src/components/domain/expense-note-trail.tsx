@@ -5,9 +5,10 @@
  * a tabela paginada de um estágio e a sequência empenho → liquidações → pagamentos.
  */
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { api, formatMoney } from '@/lib/api';
 import { STAGE_COLORS } from '@/lib/chart-palette';
 import { expenseElementName, parseExpenseAccount } from '@/lib/expense-nature';
@@ -61,6 +62,36 @@ export function formatCollectedAt(iso: string | null) {
 export function orgLabel(code: string, names: Record<string, string>) {
   const name = names[code];
   return name ? { acronym: organizationAcronym(code, name), name: readableName(name) } : { acronym: code, name: `Órgão ${code}` };
+}
+
+/** Botão que busca o recorte inteiro e baixa o CSV; a falha aparece ao lado dele. */
+export function ExportButton({ disabled, onExport }: { disabled?: boolean; onExport: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await onExport();
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'falha ao consultar a API');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      {failure ? (
+        <span role="alert" className="text-[12.5px] text-[#9b2c1f]">
+          Não foi possível exportar: {failure}
+        </span>
+      ) : null}
+      <Button type="button" variant="outline" size="sm" className="h-9" disabled={disabled || busy} onClick={run}>
+        <DownloadIcon data-icon="inline-start" />
+        {busy ? 'Exportando…' : 'Exportar CSV'}
+      </Button>
+    </span>
+  );
 }
 
 /**
@@ -138,7 +169,7 @@ export function TextSwitch<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 flex-wrap gap-x-5 gap-y-1">
+    <div role="group" aria-label={label} className="flex max-w-full shrink-0 flex-wrap gap-x-5 gap-y-1">
       {options.map((option) => (
         <button
           key={option.value}
@@ -418,9 +449,68 @@ export function ExpenseNoteTable({
   onOpenCreditor?: (creditor: { key: string; label: string }) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const mobile = useIsMobile();
   const { stage, organizationNames: names } = data;
   const isCommitment = stage === 'empenho';
   const columns = (showCreditor ? 1 : 0) + (isCommitment ? 6 : 5);
+  const pager = (
+    <Pager
+      page={data.page}
+      pageCount={data.pageCount}
+      total={countLabel(data.totals.count, STAGE_TEXT[stage].one, STAGE_TEXT[stage].many)}
+      disabled={refreshing}
+      onPage={(page) => {
+        setOpen(null);
+        onPage(page);
+      }}
+    />
+  );
+  if (mobile) {
+    return (
+      <>
+        <ul className={cn('divide-y divide-[#e1e3dd] border-y border-[#e1e3dd]', refreshing && 'opacity-60')}>
+          {data.rows.map((row) => {
+            const expanded = open === row.key;
+            const creditor = creditorLabel({ key: row.creditorKey, name: row.creditorName });
+            return (
+              <li key={row.key} className="py-3 text-[13px]">
+                <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : row.key)} className="block w-full text-left">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="text-[#5a605b] tabular-nums">
+                      {formatIsoDate(row.date)} · {row.number}
+                    </span>
+                    <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(row.value)}</span>
+                  </span>
+                  {showCreditor ? <span className="mt-0.5 block font-medium">{creditor}</span> : null}
+                  <span className="mt-0.5 line-clamp-2">
+                    {orgLabel(row.organizationCode, names).acronym}. {row.history ?? readableName(row.creditorClass)}
+                  </span>
+                  {isCommitment ? (
+                    <span className="mt-0.5 block text-[12px] text-[#5a605b] tabular-nums">Pago {formatMoney(row.paid)}</span>
+                  ) : null}
+                </button>
+                {expanded ? (
+                  <div className="pt-4">
+                    {onOpenCreditor && row.creditorKey !== PERSON_KEY ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCreditor({ key: row.creditorKey, label: creditor })}
+                        className="mb-3 text-marca-escura underline underline-offset-2"
+                      >
+                        Abrir o perfil do credor
+                      </button>
+                    ) : null}
+                    <ExpenseNoteTrail noteId={row.noteId} />
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        {pager}
+      </>
+    );
+  }
   return (
     <>
       <div className={cn('overflow-x-auto border border-[#e1e3dd]', refreshing && 'opacity-60')}>
@@ -528,16 +618,7 @@ export function ExpenseNoteTable({
           </tbody>
         </table>
       </div>
-      <Pager
-        page={data.page}
-        pageCount={data.pageCount}
-        total={countLabel(data.totals.count, STAGE_TEXT[stage].one, STAGE_TEXT[stage].many)}
-        disabled={refreshing}
-        onPage={(page) => {
-          setOpen(null);
-          onPage(page);
-        }}
-      />
+      {pager}
     </>
   );
 }

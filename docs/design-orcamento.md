@@ -1667,8 +1667,10 @@ Aba `Notas`, só da SEPLAN, `memo` + `forceMount`, com a primeira consulta só a
 - **Estágio**: `Empenhos`, `Liquidações` ou `Pagamentos`. Cada um lista as próprias notas, com o
   ano da data do estágio. O ano começa no exercício do cabeçalho e depois é da aba.
 - **Filtros**: busca (número, credor, CNPJ, histórico), órgão, grupo de credor, mês e ordem.
-- Clicar no nome do credor abre o perfil dele na aba Fornecedores; o credor aberto mora na
-  página, porque as duas abas o abrem.
+- Clicar no nome do credor abre o perfil dele na aba Fornecedores, com entrada nova no histórico: o
+  Voltar do navegador retorna às notas.
+- **No celular** (`useIsMobile`), a tabela vira lista, sem rolagem lateral. Só uma das versões é
+  montada, porque a sequência da nota faz consulta ao montar.
 - **Régua**, **por mês** (clicar filtra) e **por órgão** (clicar filtra) seguem os filtros; cada
   gráfico ignora o próprio filtro, para manter a comparação.
 - **Tabela** paginada no servidor. Abrir uma linha mostra a sequência inteira da nota
@@ -1690,15 +1692,29 @@ Conteúdo da aba `Fornecedores`. Alterna duas óticas: **Notas** (principal) e *
   escondido depois dela: o que foi comprado, quem mais tem a receber (só o ano de referência),
   órgãos e anos do empenho. Elementos, órgãos e anos recortam a aba, e cada um ignora o próprio
   filtro. Não há gráfico de "quem mais recebeu": seria a própria tabela, que abre nessa ordem.
+- A coluna **Execução** é uma barra (pago, liquidado e ainda não pago, resto do empenhado) com o
+  percentual pago; o liquidado por extenso fica na dica e no CSV. O cabeçalho da tabela gruda sob a
+  navegação a partir de `85rem`, onde ela cabe sem contêiner de rolagem.
+- **No celular**, a tabela vira lista com pago, a pagar e a barra.
+- **Exportar CSV**: todos os credores do recorte (até `NOTES_EXPORT_LIMIT`), com empenhado por ano e a
+  comparação da tendência; no perfil, as notas do credor com os filtros da lista de notas.
+- **Endereço** (`src/lib/url-params.ts`): aba, ótica, filtros, credor e ano do perfil ficam na URL
+  (`?aba=fornecedores&credor=…&ano_credor=…`), ao lado do `exercicio`. É a única aba com endereço.
+  Abrir e fechar um credor cria entrada no histórico; filtro e ano só trocam a atual. Sair da aba tira
+  os parâmetros dela, e voltar devolve os filtros e o credor.
 - Cada linha traz a tendência em colunas mínimas (o ano de referência em destaque) e a variação;
   os valores de cada ano ficam na dica.
 - O filtro de situação e o de entes públicos valem para a tabela, a régua e o panorama.
 - Entes públicos aparecem identificados na linha e podem ser ocultados.
 - Clicar num credor abre o perfil: totais (com o resumo dos contratos ligados pelo nome, que leva
   até eles), valores por elemento, por ano e por órgão, as notas dele (com a mesma sequência da aba
-  Notas) e, no fim, os contratos. Clicar num elemento, órgão ou ano **recorta só as notas** e rola
-  até elas; os totais e os gráficos do perfil continuam inteiros. O clique num ano volta para a lista
-  de empenhos, porque o ano do gráfico é o do empenho. Trocar de estágio limpa o ano.
+  Notas) e, no fim, os contratos. Clicar num elemento ou órgão **recorta só as notas** e rola até
+  elas; os totais e os gráficos do perfil continuam inteiros.
+- **Ano do perfil** (seletor "Ano do empenho", ao lado de "Voltar aos credores"; o clique no gráfico de
+  anos faz o mesmo): recorta tudo, os totais, os elementos, os órgãos, os contratos do resumo e as
+  notas dos três estágios. É sempre o ano **do empenho**; em liquidações e pagamentos há também o "Ano
+  da nota". O gráfico de anos e a lista de contratos no fim da página continuam com todos os anos. O
+  perfil abre no ano filtrado na lista, e só oferece anos em que o credor tem empenho.
 
 ## 8. Coleta da folha — job
 
