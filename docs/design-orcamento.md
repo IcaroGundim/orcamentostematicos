@@ -153,8 +153,9 @@ Regras de uso:
    pagamento são guardadas nota a nota, e não em agregados, porque a nota é o
    próprio dado pedido pelo dono do produto. O dado pessoal continua fora por
    padrão: nota de pessoa física entra com valores, classe e órgão, sem nome,
-   CPF (que o portal já mascara) nem histórico (seção 6.12). Guardar os nomes é
-   decisão do dono do produto e só muda uma opção do coletor.
+   CPF (que o portal já mascara) nem histórico (seção 6.12). **Nas diárias o nome
+   aparece**, por decisão do dono do produto em 2026-12-24: é dinheiro público, e
+   deve ficar claro quem o recebeu.
 10. **R10 — Autorização e somente-leitura.** Dois papéis abrem a página:
     `SEPLAN_ADMIN` e `ORCAMENTO_VISUALIZADOR`. Qualquer outra sessão vai para a
     tela inicial do seu papel (`homeRouteForRole`, `src/lib/roles.ts`), e a
@@ -1202,7 +1203,7 @@ corrente. Regras puras em `expense-notes.ts`; a soma e a paginação são feitas
 - **Situação do credor** (`CREDITOR_SITUATIONS`): novo no ano de referência, sem empenho nos dois
   últimos anos, ou com empenho e nenhum pagamento. Olha a história no **Estado inteiro**, e não no
   recorte: novo na SEE não é novo. Empenho todo anulado não conta. "Novo" quer dizer sem empenho
-  desde 2019, e não vale para o primeiro ano coletado. As pessoas físicas ficam fora (chave única).
+  desde 2019, e não vale para o primeiro ano coletado. As pessoas físicas sem nome ficam fora (chave única).
 - **O que foi comprado**: o elemento de despesa (5º e 6º dígitos da natureza). O portal devolve o
   subelemento sempre zerado, então não há detalhe maior. O elemento 92 (exercícios anteriores) só é
   o principal de um credor quando é o único, porque não diz o que se comprou.
@@ -1215,7 +1216,12 @@ corrente. Regras puras em `expense-notes.ts`; a soma e a paginação são feitas
 - **Credor** (`creditorKey`): a raiz do CNPJ (8 dígitos), que junta matriz e filiais. O nome
   exibido é o de maior valor empenhado, com preferência para as notas de fornecedor: o CNPJ da
   Saúde aparece também com o nome de quem recebeu suprimento de fundos.
-- **Pessoa física**: sem a opção `--pessoas-fisicas`, a nota entra sem nome, documento e
+- **Diárias** (classe `DIARIAS` do portal): a nota guarda o **nome** de quem recebeu, e cada pessoa é
+  um credor, com perfil próprio. A chave é `PF-` + os seis dígitos do CPF que o portal publica + o
+  nome, para separar homônimos. CPF e histórico continuam fora: o histórico cita terceiros. Vale a
+  classe, e **não** o grupo "Diárias e suprimentos": "ajuda de custo" paga pacientes em tratamento
+  fora de domicílio, e o nome deles é dado de saúde. O perfil não liga pessoa a contratos do TCE-AC.
+- **Outras pessoas físicas**: sem a opção `--pessoas-fisicas`, a nota entra sem nome, documento e
   histórico, com a chave única `PF`. Nas classes que citam pessoas mesmo sob um CNPJ
   (suprimento de fundos, ações judiciais, auxílios), também saem o histórico e, no suprimento,
   o nome. Os valores entram sempre, para os totais fecharem.
@@ -1807,7 +1813,7 @@ empenho, o ano corrente vazio é pulado sem erro. Opções: `--ano`, `--desde`,
 banco impede duas coletas ao mesmo tempo.
 
 Na VPS, roda todo dia às 03:30 de Rio Branco (`orcamentostematicos-collect-notas.timer`, por
-`collect.sh notas --tempo=180`), sem nomes de pessoas físicas. A carga inicial, de 2026-12-23, é o
+`collect.sh notas --tempo=180`), com nomes de pessoas físicas só nas diárias. A carga inicial, de 2026-12-23, é o
 serviço `orcamentostematicos-carga-notas`, que retoma sozinho e pode ser removido quando terminar.
 
 ## 9. Decisões deliberadas (não "corrigir")

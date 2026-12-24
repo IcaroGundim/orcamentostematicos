@@ -224,6 +224,22 @@ export const isCompanyDocument = (document: string | null | undefined) => /^\d{1
 /** Chave das pessoas físicas quando os nomes não são guardados. */
 export const PERSON_KEY = 'PF';
 
+/** Pessoa física com nome guardado: "PF-139082-FULANA-DE-TAL". */
+export const isNamedPerson = (key: string) => key.startsWith(`${PERSON_KEY}-`);
+
+/** Os seis dígitos do CPF que o portal publica separam homônimos. */
+const personKeyOf = (document: string | null, name: string) =>
+  [PERSON_KEY, String(document ?? '').replace(/\D/g, ''), normalizeNoteText(name).replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '')]
+    .filter(Boolean)
+    .join('-');
+
+/**
+ * Classe em que o nome de quem recebeu é público no sistema: a diária paga a servidor ou
+ * colaborador. É a classe, e não o grupo `DIARIAS`: "ajuda de custo" paga pacientes em
+ * tratamento fora de domicílio, e o nome deles seria dado de saúde.
+ */
+const PUBLIC_PERSON_CLASS = 'DIARIAS';
+
 /** Suprimento e adiantamento saem no CNPJ do órgão com o nome do servidor. */
 const NAME_IS_PERSON = /^(SUPRIMENTO DE FUNDO|ADIANTAMENTO)/;
 /** Grupos em que o histórico cita beneficiário, paciente ou autor da ação. */
@@ -231,7 +247,7 @@ const HISTORY_CITES_PEOPLE: ReadonlySet<CreditorGroup> = new Set(['DIARIAS', 'AU
 
 /**
  * Empenho do portal → linha da tabela. Sem `includePersons`, a pessoa física entra sem
- * nome, documento e histórico, e as notas de CNPJ que citam pessoas perdem o histórico
+ * nome, documento e histórico (nas diárias, com o nome), e as notas de CNPJ que citam pessoas perdem o histórico
  * (e o nome, no suprimento de fundos). Os valores entram sempre.
  */
 export function normalizePortalNote(raw: PortalExpenseRow, options: { includePersons: boolean }): ExpenseNoteRow {
@@ -244,7 +260,8 @@ export function normalizePortalNote(raw: PortalExpenseRow, options: { includePer
   const name = String(raw.razaosocial ?? '').replace(/\s+/g, ' ').trim() || null;
   const history = String(raw.historico ?? '').replace(/\s+/g, ' ').trim() || null;
   const company = isCompanyDocument(document);
-  const hideName = !options.includePersons && (!company || NAME_IS_PERSON.test(normalizeNoteText(creditorClass)));
+  const showPerson = !company && name != null && (options.includePersons || normalizeNoteText(creditorClass) === PUBLIC_PERSON_CLASS);
+  const hideName = company ? !options.includePersons && NAME_IS_PERSON.test(normalizeNoteText(creditorClass)) : !showPerson;
   const hideHistory = !options.includePersons && (!company || HISTORY_CITES_PEOPLE.has(creditorGroup));
   return {
     id: noteIdOf(raw.anoempenho, raw.numeroempenho),
@@ -256,8 +273,8 @@ export function normalizePortalNote(raw: PortalExpenseRow, options: { includePer
     unitName: organization.unitName,
     creditorKey: company
       ? document!.slice(0, 8)
-      : options.includePersons
-        ? `${PERSON_KEY}:${document ?? ''}:${normalizeNoteText(name)}`
+      : showPerson
+        ? personKeyOf(document, name)
         : PERSON_KEY,
     creditorDocument: company || options.includePersons ? document : null,
     creditorName: hideName ? null : name,
@@ -501,7 +518,7 @@ export type CreditorRow = CreditorSummary & CreditorTrend;
 export const CREDITOR_SORTS = ['paid', 'committed', 'liquidated', 'payable', 'priorPayable', 'growth', 'drop', 'noteCount', 'name'] as const;
 export type CreditorSort = (typeof CREDITOR_SORTS)[number];
 
-export const PERSON_LABEL = 'Pessoas físicas (nomes não guardados)';
+export const PERSON_LABEL = 'Outras pessoas físicas (nomes não guardados)';
 
 /** Nome para exibir: a razão social, as pessoas físicas juntas ou o CNPJ sem nome guardado. */
 export function creditorLabel(creditor: { key: string; name: string | null }): string {

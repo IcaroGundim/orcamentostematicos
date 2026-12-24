@@ -1331,7 +1331,7 @@ export const CreditorPanel = memo(function CreditorPanel({
           label="Credores"
           value={totals.creditors.toLocaleString('pt-BR')}
           detail={searching ? `de ${overview.overall.creditors.toLocaleString('pt-BR')} no recorte` : scopeLabel}
-          title="Credores distintos pela raiz do CNPJ: matriz e filiais contam uma vez. As pessoas físicas contam como um só credor quando os nomes não são guardados."
+          title="Credores distintos pela raiz do CNPJ: matriz e filiais contam uma vez. Quem recebeu diária conta pelo nome; as outras pessoas físicas contam como um só credor."
         />
         <KpiCell
           label="Empenhado"

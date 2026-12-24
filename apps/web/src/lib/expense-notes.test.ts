@@ -81,11 +81,21 @@ describe('leitura do portal', () => {
   });
 
   it('não guarda nome, documento nem histórico de pessoa física, só os valores', () => {
-    const person = raw({ cpfcnpjcredor: '***.123.456-**', razaosocial: 'FULANA DE TAL', classecredor: 'DIÁRIAS' });
+    const person = raw({ cpfcnpjcredor: '***.123.456-**', razaosocial: 'FULANA DE TAL', classecredor: 'AJUDA DE CUSTO' });
     const note = normalizePortalNote(person, { includePersons: false });
     expect(note).toMatchObject({ creditorKey: PERSON_KEY, creditorName: null, creditorDocument: null, history: null, committed: 95 });
     expect(JSON.stringify(note)).not.toMatch(/FULANA|123\.456/);
     expect(normalizePortalNote(person, { includePersons: true })).toMatchObject({ creditorName: 'FULANA DE TAL' });
+  });
+
+  it('mostra quem recebeu diária, sem CPF nem histórico, e separa homônimos', () => {
+    const daily = (cpfcnpjcredor: string, razaosocial: string | null = 'Fulana  d\'Ávila') =>
+      normalizePortalNote(raw({ cpfcnpjcredor, razaosocial, classecredor: 'DIÁRIAS' }), { includePersons: false });
+    expect(daily('***.123.456-**')).toMatchObject({
+      creditorKey: 'PF-123456-FULANA-D-AVILA', creditorName: "Fulana d'Ávila", creditorDocument: null, history: null, creditorGroup: 'DIARIAS',
+    });
+    expect(daily('***.654.321-**').creditorKey).not.toBe(daily('***.123.456-**').creditorKey);
+    expect(daily('***.123.456-**', null)).toMatchObject({ creditorKey: PERSON_KEY, creditorName: null });
   });
 
   it('esconde o servidor que aparece no CNPJ do Estado no suprimento de fundos', () => {
@@ -146,7 +156,7 @@ describe('credores', () => {
     expect(energisa).toMatchObject({
       name: 'ENERGISA ACRE', noteCount: 4, committed: 1300, payable: 30, organizationCount: 2, topOrganizationCode: '717', firstYear: 2024, lastYear: 2026,
     });
-    expect(creditorLabel(list.find((item) => item.key === PERSON_KEY)!)).toMatch(/Pessoas físicas/);
+    expect(creditorLabel(list.find((item) => item.key === PERSON_KEY)!)).toMatch(/pessoas físicas/);
   });
 
   it('busca por nome sem acento e por CNPJ inteiro ou parcial', () => {

@@ -384,7 +384,7 @@ export const ExpenseNotesPanel = memo(function ExpenseNotesPanel({
           label={text.tab}
           value={totals.count.toLocaleString('pt-BR')}
           detail={`para ${countLabel(totals.creditors, 'credor', 'credores')}`}
-          title="Credores distintos pela raiz do CNPJ. As pessoas físicas contam como um só credor quando os nomes não são guardados."
+          title="Credores distintos pela raiz do CNPJ. Quem recebeu diária conta pelo nome; as outras pessoas físicas contam como um só credor."
         />
         <KpiCell
           label={text.value}

@@ -9,6 +9,7 @@ import {
   NOTE_STAGES,
   PERSON_KEY,
   PERSON_LABEL,
+  isNamedPerson,
   creditorLabel,
   formatDocument,
   type CreditorGroup,
@@ -64,7 +65,7 @@ const historyOf = (history: string | null, max: number) => clip(history && witho
 
 const NOTES_NOTE =
   'Portal da Transparência do Acre. As notas da ALEAC, do TCE-AC e do TJAC não são publicadas lá. A nota não traz a ação do QDD nem o número do contrato em campo próprio: às vezes o histórico cita.';
-const PERSONS_NOTE = 'As pessoas físicas ficam juntas num credor só ("PF"): nomes, CPF e históricos delas não são guardados.';
+const PERSONS_NOTE = 'Quem recebeu diária aparece pelo nome, com código "PF-…", sem CPF nem histórico. As outras pessoas físicas ficam juntas num credor só ("PF"), sem nome.';
 
 const STAGE_LABELS: Record<NoteStage, [one: string, many: string]> = {
   empenho: ['empenho', 'empenhos'],
@@ -118,6 +119,8 @@ const creditorTextCache = new WeakMap<CreditorName, string>();
 /** Credores pelo CNPJ (inteiro ou a raiz, com ou sem pontuação) ou por qualquer grafia do nome. */
 function matchCreditors(all: readonly CreditorName[], query: string, allowPartial: boolean) {
   const persons = /^\s*(pf|pessoas? f[ií]sicas?)\s*$/i.test(query);
+  const byKey = all.filter((item) => item.key === query.trim().toUpperCase());
+  if (byKey.length > 0) return { items: byKey, mode: 'all' as const };
   const digits = query.replace(/[\s./-]/g, '');
   if (persons || /^\d{6,}$/.test(digits)) {
     const items = all.filter((item) => (persons ? item.key === PERSON_KEY : item.key.startsWith(digits.slice(0, 8))));
@@ -141,7 +144,7 @@ function matchCreditors(all: readonly CreditorName[], query: string, allowPartia
 const creditorOptions = (items: readonly CreditorName[]) =>
   items.slice(0, 15).map((item) => ({ code: item.key, name: displayName(item) }));
 
-const NO_PERSONS = 'Pessoa física não é guardada pelo nome.';
+const NO_PERSONS = 'Pessoa física só é guardada pelo nome nas diárias.';
 
 /**
  * Um credor só. Mais de um possível devolve as opções: nunca escolhe pelo modelo. Nome que não
@@ -157,7 +160,7 @@ async function requireCreditor(reference: NotesReference, query: string): Promis
   if (exact.length === 1) return { creditor: exact[0]!, warnings: [] };
   if (items.length === 1 && mode === 'all') {
     const creditor = items[0]!;
-    const byCode = creditor.key === PERSON_KEY || /^[\d\s./-]+$/.test(query);
+    const byCode = creditor.key === PERSON_KEY || creditor.key === query.trim().toUpperCase() || /^[\d\s./-]+$/.test(query);
     return {
       creditor,
       warnings: byCode
@@ -169,7 +172,7 @@ async function requireCreditor(reference: NotesReference, query: string): Promis
   throw new FilterError(
     mode === 'partial'
       ? `Nenhum credor contém todos os termos de "${query}"; veja os parecidos. ${NO_PERSONS}`
-      : `${items.length} credores correspondem a "${query}". Repita com o código (raiz do CNPJ) de um deles.`,
+      : `${items.length} credores correspondem a "${query}". Repita com o código (raiz do CNPJ ou "PF-…") de um deles.`,
     creditorOptions(items),
   );
 }
@@ -300,7 +303,7 @@ export async function getCreditorProfile(_source: AssistantDataSource, args: Arg
       collectedAt: collectedDay(reference),
       applied: { creditor: name, year: year ?? 'todos os anos do empenho' },
       ...warningsField([...warnings, ...payableWarnings(year, detail.latestYear)]),
-      note: `${NOTES_NOTE}${key === PERSON_KEY ? ` ${PERSONS_NOTE}` : ''} Para as notas uma a uma: query_expense_notes com creditor "${key}". Para os contratos: get_supplier_profile com o nome em contractSuppliers.`,
+      note: `${NOTES_NOTE}${key === PERSON_KEY || isNamedPerson(key) ? ` ${PERSONS_NOTE}` : ''} Para as notas uma a uma: query_expense_notes com creditor "${key}". Para os contratos: get_supplier_profile com o nome em contractSuppliers.`,
       creditor: name,
       cnpjRoot: key,
       documents: detail.documents.slice(0, 20).map(formatDocument),

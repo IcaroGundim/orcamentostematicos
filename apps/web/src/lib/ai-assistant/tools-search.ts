@@ -105,7 +105,7 @@ export async function getDataCoverage(source: AssistantDataSource, args: Args): 
       },
       ...(historyYear != null ? { importHistory: await importHistory(source, historyYear) } : {}),
       notAvailable: [
-        'Nome, CPF e histórico das notas de pessoas físicas',
+        'CPF e histórico das notas de pessoas físicas, e o nome delas fora das diárias',
         'Dotação e créditos mês a mês (cada QDD é uma posição única); empenho, liquidação e pagamento por mês estão nas notas',
         'Ligação direta da nota com a ação do QDD: em comum, só órgão, unidade, função, subfunção, natureza e fonte',
         'Receita por órgão ou fonte',

@@ -14,6 +14,7 @@ import {
   CREDITOR_GROUPS,
   NOTES_EXPORT_LIMIT,
   PERSON_KEY,
+  isNamedPerson,
   creditorConcentration,
   creditorTotals,
   foldCreditors,
@@ -381,7 +382,7 @@ export async function loadNotesReference(): Promise<NotesReference | null> {
 
 export interface CreditorName {
   key: string;
-  /** Todas as grafias, da de maior empenhado à de menor; vazio nas pessoas físicas. */
+  /** Todas as grafias, da de maior empenhado à de menor; vazio nas pessoas físicas sem nome guardado. */
   names: string[];
   noteCount: number;
   committed: number;
@@ -584,7 +585,7 @@ function situationCondition(situation: CreditorSituation, referenceYear: number,
     parados: Prisma.sql`max(year) ${valid} < ${latestYear - 1}`,
     'sem-pagamento': Prisma.sql`sum(committed) > 0.005 AND sum(paid) <= 0.005`,
   }[situation];
-  // As pessoas físicas dividem uma chave só: a história delas não é a de um credor.
+  // As pessoas físicas sem nome dividem uma chave só: a história delas não é a de um credor.
   return Prisma.sql`"creditorKey" IN (SELECT "creditorKey" FROM "ExpenseNote" WHERE "creditorKey" <> ${PERSON_KEY} GROUP BY 1 HAVING ${having})`;
 }
 
@@ -783,7 +784,8 @@ export async function loadCreditorDetail(key: string, requestedYear: number | nu
     organizationNames: Object.fromEntries(
       organizations.flatMap(({ code }) => (names[code] ? [[code, names[code]]] : [])),
     ),
-    contractSuppliers: matchContractSuppliers(creditorNames, contracts.suppliers, normalizeEntityText).map(
+    // A ligação é pelo nome: a de uma pessoa cairia na empresa individual de um homônimo.
+    contractSuppliers: matchContractSuppliers(isNamedPerson(key) ? [] : creditorNames, contracts.suppliers, normalizeEntityText).map(
       ({ key: supplier, name, contractCount, contractValue }) => ({
         key: supplier,
         name,

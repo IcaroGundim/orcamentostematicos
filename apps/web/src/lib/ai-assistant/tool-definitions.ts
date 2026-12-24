@@ -45,7 +45,7 @@ const PAGE = integer('Página da lista (padrão 1).');
 const SEARCH_HINT =
   'Todos os termos precisam aparecer; ignora acento e plural. Separe sinônimos com "|" (ex.: "merenda | alimentação escolar").';
 
-const CREDITOR = text('Credor pelo CNPJ (inteiro ou os 8 primeiros dígitos) ou pelo nome. "PF" são as pessoas físicas, juntas.');
+const CREDITOR = text('Credor pelo CNPJ (inteiro ou os 8 primeiros dígitos) ou pelo nome. Quem recebeu diária se acha pelo nome ou pelo código "PF-…"; "PF" são as outras pessoas físicas, juntas.');
 const CREDITOR_GROUP = choice(CREDITOR_GROUPS, 'Tipo de credor. FORNECEDORES = empresas e prestadores; PESSOAL = folha e encargos; TRANSFERENCIAS = municípios e convênios.');
 /** Iguais a `NOTE_DIMENSIONS` e `NOTE_BALANCES`, que moram no servidor (conferido em teste). */
 export const NOTE_GROUPS = ['organization', 'unit', 'creditor', 'creditorGroup', 'creditorClass', 'element', 'source', 'function', 'subfunction', 'reason', 'commitmentYear', 'year', 'month'] as const;

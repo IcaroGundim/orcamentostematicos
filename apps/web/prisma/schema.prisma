@@ -541,7 +541,7 @@ model ExpenseNote {
   unitCode         String
   /// O portal junta o código do órgão ao nome da unidade: este é o nome da unidade.
   unitName         String
-  /// Raiz do CNPJ; `PF` junta as pessoas físicas sem nome guardado.
+  /// Raiz do CNPJ; `PF-dígitos-nome` nas diárias; `PF` junta as pessoas físicas sem nome guardado.
   creditorKey      String
   creditorDocument String?
   creditorName     String?
